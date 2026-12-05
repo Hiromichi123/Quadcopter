@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mission_runner_rs</name>
+  <version>1.0.0</version>
+  <description>Run Quad task sequences through typed ROS 2 Action clients.</description>
+  <maintainer email="2271612727@qq.com">Hiromichi123</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>messages</depend>
+
+  <export>
+    <build_type>ament_cargo</build_type>
+  </export>
+</package>

@@ -17,6 +17,8 @@ Quadcopter began as a quadrotor control project. The current workspace provides 
 | [Cooperation interfaces](support/optional/cooperation_interfaces/README.md) | Optional multi-platform coordination messages and Actions |
 | [JXG Web](support/optional/jxg_web_server/README.md) | Desktop and mobile console and the device-side HTTP/WebSocket gateway |
 
+See the [Rust implementation guide](rust/README.md) for standalone JSON validation and the ROS 2 runner on `rust-ver`.
+
 ## Build and run
 
 The workspace targets Ubuntu 22.04 and ROS 2 Humble. The C++ core uses C++17, CMake, ament, and JsonCpp. Install camera and vision dependencies for the selected packages. RealSense cameras require the matching SDK. Deployments need a controller implementing the repository's Action interfaces.
