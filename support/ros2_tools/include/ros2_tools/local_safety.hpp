@@ -8,7 +8,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <ros2_tools/msg/local_safety_map.hpp>
 #include <std_msgs/msg/string.hpp>
-#include "core_2026/navigation/local_navigation.hpp"
+#include "core/navigation/local_navigation.hpp"
 
 namespace ros2_tools {
 

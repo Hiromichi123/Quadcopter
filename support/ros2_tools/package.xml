@@ -9,7 +9,7 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>
-  <depend>core_2026</depend>
+  <depend>core</depend>
   <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
   <depend>nlohmann-json-dev</depend>

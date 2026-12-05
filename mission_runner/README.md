@@ -15,7 +15,7 @@ source install/setup.bash
 ros2 run mission_runner mission_runner tasks/example_flight.json
 ```
 
-支持 [TaskSequence v1](../core_2026/config/task_sequence/README.md) 的 `aircraft` 配置，也兼容顶层为 `mission_id` 和 `steps` 的旧飞行 JSON。每步包含 `action` 和相应的必填字段。多余字段或执行器尚未实现的动作会在派发前报错。发出的 Action 目标使用 `任务ID/步骤序号` 作 `task_id`，步骤从 1 开始，`priority` 固定为普通任务优先级 4。
+支持 [TaskSequence v1](../core/config/task_sequence/README.md) 的 `aircraft` 配置，也兼容顶层为 `mission_id` 和 `steps` 的旧飞行 JSON。每步包含 `action` 和相应的必填字段。多余字段或执行器尚未实现的动作会在派发前报错。发出的 Action 目标使用 `任务ID/步骤序号` 作 `task_id`，步骤从 1 开始，`priority` 固定为普通任务优先级 4。
 
 | `action` 和默认 Action 名称 | 必填字段 |
 | --- | --- |

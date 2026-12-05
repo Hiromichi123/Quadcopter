@@ -6,14 +6,14 @@
 #include <variant>
 #include <vector>
 
-#include "core_2026/data/task_sequence.hpp"
+#include "core/data/task_sequence.hpp"
 
 namespace mission_runner {
 
-using core_2026::GoToTargetStep;
-using core_2026::LandStep;
-using core_2026::TakeoffStep;
-using core_2026::TrackVelocityStep;
+using core::GoToTargetStep;
+using core::LandStep;
+using core::TakeoffStep;
+using core::TrackVelocityStep;
 
 using MissionStep = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep>;
 

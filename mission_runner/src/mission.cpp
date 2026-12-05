@@ -4,13 +4,13 @@
 #include <type_traits>
 #include <utility>
 
-#include "core_2026/task_sequence_parser.hpp"
+#include "core/task_sequence_parser.hpp"
 
 namespace mission_runner {
 
 MissionPlan parse_mission(const std::filesystem::path& path) {
-    auto sequence = core_2026::load_task_sequence(path);
-    if (sequence.platform != core_2026::TaskPlatform::Aircraft) {
+    auto sequence = core::load_task_sequence(path);
+    if (sequence.platform != core::TaskPlatform::Aircraft) {
         throw std::runtime_error("mission_runner only executes aircraft task sequences");
     }
 

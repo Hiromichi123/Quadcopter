@@ -6,7 +6,7 @@
   <maintainer email="2271612727@qq.com">Hiromichi123</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
-  <depend>core_2026</depend>
+  <depend>core</depend>
   <depend>messages</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>

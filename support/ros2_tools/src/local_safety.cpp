@@ -1,6 +1,6 @@
 #include "ros2_tools/local_safety.hpp"
-#include "core_2026/navigation/startup_unknown.hpp"
-#include "core_2026/navigation/local_recovery.hpp"
+#include "core/navigation/startup_unknown.hpp"
+#include "core/navigation/local_recovery.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>

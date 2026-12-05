@@ -10,7 +10,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
-find_package(core_2026 REQUIRED)
+find_package(core REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
@@ -33,7 +33,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 )
 rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
 ament_export_dependencies(
-  core_2026 rclcpp rcl_interfaces geometry_msgs std_msgs nav_msgs tf2 rosidl_default_runtime
+  core rclcpp rcl_interfaces geometry_msgs std_msgs nav_msgs tf2 rosidl_default_runtime
 )
 
 add_executable(lidar_data_node src/lidar_data_node.cpp)
@@ -73,7 +73,7 @@ target_include_directories(local_safety PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(local_safety
-  PUBLIC core_2026::core_2026 ${cpp_typesupport_target}
+  PUBLIC core::core ${cpp_typesupport_target}
   PRIVATE nlohmann_json::nlohmann_json
 )
 ament_target_dependencies(local_safety PUBLIC rclcpp rcl_interfaces std_msgs nav_msgs)
