@@ -1,0 +1,13 @@
+[package]
+name = "mission_runner_rs"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+async-std = "1.13"
+quadcopter-core = { path = "../core" }
+rclrs = "0.8"
+ros-env = "0.3"
+rosidl_runtime_rs = "0.7"

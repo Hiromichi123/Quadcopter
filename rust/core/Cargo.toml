@@ -1,0 +1,14 @@
+[package]
+name = "quadcopter-core"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+libm = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[dev-dependencies]
+futures-lite = "2.6"

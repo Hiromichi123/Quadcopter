@@ -28,6 +28,8 @@ tasks/*.json → core 的 TaskSequence 解析器 → mission_runner
 | [协同接口](support/optional/cooperation_interfaces/README.md) | 按需构建的多平台协同消息与 Action |
 | [JXG Web](support/optional/jxg_web_server/README.md) | 桌面与移动控制台、设备侧 HTTP/WebSocket 网关 |
 
+`rust-ver` 的 [Rust 版说明](rust/README.md) 包含独立 JSON 校验、ROS 2 执行器的构建与用法。
+
 ## 环境与构建
 
 工作区以 Ubuntu 22.04 和 ROS 2 Humble 为基线。核心使用 C++17、CMake、ament 和 JsonCpp，任务执行器依赖 ROS 2 Action。相机与感知依赖按包安装，使用 RealSense 相机时需要对应 SDK。部署到飞控时，准备能实现仓库 Action 接口的设备侧适配器。
