@@ -1,0 +1,1394 @@
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<meta content="#111827" name="theme-color"/>
+<title>机器人本体控制单元（JJJS-MCC-M1） · 移动版</title>
+<script>
+      // 移动版页面:桌面环境或宽屏(>768px)打开时自动跳回桌面版 index.html
+      // 跳回条件:非移动设备(无移动 UA 且非触屏 且窗口宽度 > 768px)
+      // URL 加 ?force 可强制停留(用于移动端调试桌面版布局)
+      (function () {
+        window.__WEB_MOBILE__ = true;   // main.js 据此启用移动端专属页签策略(movement/dashboard/sim)
+        if (/[?&]force\b/.test(location.search)) return;
+        var touch  = navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches;
+        var narrow = window.innerWidth <= 768;
+        var mobile = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || touch || narrow;
+        if (!mobile) location.replace('./index.html?v=2026102001');
+      })();
+    </script>
+<link href="./css/style.css?v=20261127directions" rel="stylesheet"/>
+<link href="./manifest.json" rel="manifest"/>
+<meta content="yes" name="apple-mobile-web-app-capable"/>
+<meta content="black-translucent" name="apple-mobile-web-app-status-bar-style"/>
+<link href="./vendor/xterm/xterm.css?v=530" rel="stylesheet"/>
+<link href="./css/style-mobile.css?v=1076" rel="stylesheet"/>
+<!-- 关键结构规则内联兜底:外链 CSS 若被手机端缓存污染,此块保证
+         ① 移动控制页 hidden 时真正隐藏(旧版裸 ID 规则会压过 .control-view[hidden],
+            导致切页签后摇杆区/快捷命令条叠在其它页签内容上)
+         ② 页内次序:Twist 读数 → 当前姿态 → 摇杆区 -->
+<style>
+      #movement-control-view:not([hidden]) { display: flex; flex-direction: column; }
+      .twist-readout { order: -2; }               /* ① Twist 速度读数 */
+      /* ② 摇杆区(速度上限/锁定/双摇杆):首屏即可驾驶 */
+      #movement-quadruped-chassis { order: -1; }
+      /* ③ 当前姿态栏 order:-1 由 style-mobile.css 设置,DOM 位置更靠前,
+            与摇杆区同组时排在摇杆之上 */
+    </style>
+<script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.js?v=0.176.0",
+          "three/addons/controls/OrbitControls.js": "./vendor/three/addons/controls/OrbitControls.js?v=0.176.0",
+          "three/addons/renderers/CSS2DRenderer.js": "./vendor/three/addons/renderers/CSS2DRenderer.js?v=0.176.0",
+          "three/addons/loaders/OBJLoader.js": "./vendor/three/addons/loaders/OBJLoader.js?v=0.176.0",
+          "three/addons/loaders/STLLoader.js": "./vendor/three/addons/loaders/STLLoader.js?v=0.176.0",
+          "three/addons/": "./vendor/three/addons/",
+          "ml-matrix": "./vendor/ml-matrix.js?v=1"
+        }
+      }
+    </script>
+<link href="./brain/brain.css?v=20261127placeholder" rel="stylesheet"/><link rel="stylesheet" href="/css/tracked-drive.css?v=integration1">
+<script type="module" src="/js/tracked-drive.js?v=20261127sameorigin"></script>
+</head>
+<body class="sim-off unified-web">
+<main id="app">
+<section aria-label="机器人本体控制单元视图" class="viewport" data-unified-visual="simulation">
+<canvas id="scene"></canvas>
+<div class="loading-overlay" id="loading-overlay">
+<div class="loading-spinner"></div>
+<div class="loading-text" id="loading-text">加载中...</div>
+</div>
+<!-- 仿真关闭态占位层:默认显示(body.sim-off 控制),JS 启动后按持久化开关校正 -->
+<div class="sim-disabled-overlay" id="sim-disabled-overlay">
+<div class="sim-disabled-card">
+<div class="sim-disabled-icon">🧊</div>
+<div class="sim-disabled-title">3D 仿真未启动</div>
+<div class="sim-disabled-desc">模型网格(约 40MB)不会加载。ROS 连接、数据看板、实时曲线与真机遥控均可正常使用。</div>
+<button class="ros-btn sim-enable-btn" id="sim-enable-btn" type="button">▶ 启动 3D 仿真</button>
+</div>
+</div>
+<div class="topbar">
+<div class="brand">机器人本体控制单元 <span class="brand-sub">JJJS-MCC-M1</span></div>
+<div class="load-status" id="load-status">读取机器人模型...</div>
+<span class="ros-status ros-offline" id="ros-status" title="ROS 连接状态">未连接</span>
+<label class="unified-visual-selector">展示 <select aria-label="可视化界面" id="unified-visual-select"><option value="simulation">3D 仿真</option><option value="camera">相机</option><option value="lidar">雷达点云</option><option value="avoidance">避障图</option><option hidden="" value="maps">地图管理</option></select></label></div>
+<div aria-label="视图控制" class="scene-tools">
+<div class="ros-url-dd">
+<input aria-label="ROS 地址" autocomplete="off" class="ros-url-input" id="ros-url-input" placeholder="ws://host:port" spellcheck="false" type="url"/>
+<div class="ros-dd-panel" hidden="" id="ros-url-dd-panel"><!-- ROS 地址历史下拉面板 --></div>
+</div>
+<button class="ros-btn ros-btn-wide" id="ros-connect-btn" type="button">连接 ROS</button>
+<button class="ros-btn sim-toggle-btn" id="sim-toggle-btn" title="启动/关闭 3D 仿真画布" type="button">🧊 仿真:关</button>
+<label class="ros-pos-source" title="ROS 在线时选择写入仿真关节的位置字段">
+<select disabled="" id="ros-pos-source">
+<option value="real">使用 real_pos</option>
+<option value="target">使用 target_pos</option>
+</select>
+</label>
+<div class="view-buttons">
+<button id="view-home" title="恢复默认视角">⌂</button>
+<button id="view-front" title="切换正视视角">正</button>
+<button id="view-side" title="切换侧视视角">侧</button>
+<button id="view-bottom" title="切换底部视角">底</button>
+</div>
+<div class="scene-options">
+<label class="annotation-toggle"><input id="annotations-toggle" type="checkbox"/><span>注释</span></label>
+<label class="annotation-toggle"><input id="com-toggle" type="checkbox"/><span>重心</span></label>
+</div>
+</div>
+<div class="notify-panel" hidden="" id="notify-panel">
+<div class="notify-panel-header">
+<span>通知历史</span>
+<button class="notify-clear-btn" id="notify-clear" type="button">清空</button>
+</div>
+<div class="notify-history-list" id="notify-history-list"></div>
+</div>
+<div class="hint">拖拽旋转视角 · 滚轮缩放 · 右键平移</div>
+<button aria-label="切换控制面板" class="panel-toggle" id="panel-toggle">⚙</button>
+<div class="panel-backdrop" id="panel-backdrop"></div>
+<div class="brain-visual" data-brain-visual="camera" hidden="" id="brain-visual-camera"><section class="camera-section">
+<div class="camera-toolbar">
+<div aria-label="相机画面通道" class="cam-channels">
+<button class="cam-ch is-active" data-cam-channel="usb1" type="button">左视</button>
+<button class="cam-ch" data-cam-channel="usb2" type="button">右视</button>
+<button class="cam-ch" data-cam-channel="usb3" type="button">前视</button>
+<button class="cam-ch" data-cam-channel="rear" type="button">后视</button>
+<button class="cam-ch" data-cam-channel="fusion" type="button">融合视图</button>
+</div>
+<span class="cam-state" id="brain-cam-stream-state" role="status">等待画面</span>
+</div>
+<div class="cam-stage">
+<img alt="实时相机画面" class="cam-layer" hidden id="brain-cam-color-img"/>
+<div class="brain-cam-placeholder" id="brain-cam-placeholder">等待画面</div>
+<div class="chassis-fusion" hidden><figure class="chassis-fusion-pane" data-camera-feed="usb1"><figcaption>左视</figcaption><img hidden alt="左视相机画面"/><p role="status">等待画面</p></figure><figure class="chassis-fusion-pane" data-camera-feed="usb3"><figcaption>前视</figcaption><img hidden alt="前视相机画面"/><p role="status">等待画面</p></figure><figure class="chassis-fusion-pane" data-camera-feed="usb2"><figcaption>右视</figcaption><img hidden alt="右视相机画面"/><p role="status">等待画面</p></figure></div>
+</div>
+<div class="cam-meta-row"><span class="cam-meta cam-meta-topic" id="brain-cam-topic"></span></div>
+</section></div><div class="brain-visual" data-brain-visual="lidar" hidden="" id="brain-visual-lidar"><section class="camera-section">
+<div class="camera-toolbar">
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-lidar-btn-reset" type="button">复位视角</button>
+<button class="lidar-btn" id="brain-lidar-btn-top" type="button">俯视</button>
+<button class="lidar-btn" id="brain-lidar-btn-side" type="button">侧视</button>
+<button class="lidar-btn" id="brain-lidar-btn-fp" type="button">第一人称</button>
+<button class="lidar-btn" id="brain-lidar-btn-rotate" type="button">自动旋转</button>
+<button class="lidar-btn" id="brain-lidar-btn-color" type="button">着色:高度</button>
+<button class="lidar-btn is-active" id="brain-lidar-btn-acc" type="button">累加建图</button>
+<button class="lidar-btn" id="brain-lidar-btn-clear" type="button">清空</button>
+<button class="lidar-btn" disabled="" id="brain-slam-record-start" type="button">● 开始录制地图</button>
+<button class="lidar-btn" disabled="" id="brain-slam-record-stop" type="button">■ 结束并保存</button>
+<label class="lidar-source-ctl">点云来源
+                  <select id="brain-lidar-source-select" title="切换 3D 视图的点云来源：建图点云 / 雷达原始帧">
+<option value="map">建图点云</option>
+<option value="raw">原始点云</option>
+</select>
+</label>
+<label class="lidar-size-ctl">点大小
+                  <input id="brain-lidar-point-size" max="0.30" min="0.01" step="0.01" type="range" value="0.05"/>
+<span id="brain-lidar-point-size-val">0.05</span>
+</label>
+</div>
+<span class="cam-state" id="brain-lidar-stream-state">ROS 未连接</span>
+</div>
+<div class="cam-stage">
+<canvas class="lidar-canvas" id="brain-lidar-3d-canvas"></canvas>
+<div class="brain-cam-placeholder" id="brain-lidar-placeholder">等待 JT16 / Point-LIO 点云…</div>
+<!-- SLAM 位姿 HUD:原频率(不节流)刷新;2s 无数据置灰 -->
+<div class="brain-lidar-pose-hud is-stale" id="brain-lidar-pose-hud" title="导航实际使用的机体位姿：启动位置为原点，启动朝向为 +X；原始SLAM坐标仍用于点云">
+<div class="lidar-pose-head">导航位姿<span class="lidar-pose-topic">/lidar_data</span><span class="brain-lidar-pose-hz" id="brain-lidar-pose-hz">—</span></div>
+<div class="lidar-pose-row">
+<span class="lidar-pose-dim">X<b id="brain-lidar-pose-x">-</b></span>
+<span class="lidar-pose-dim">Y<b id="brain-lidar-pose-y">-</b></span>
+<span class="lidar-pose-dim">Z<b id="brain-lidar-pose-z">-</b></span>
+<span class="lidar-pose-dim">YAW<b id="brain-lidar-pose-yaw">-</b></span>
+</div>
+</div>
+<!-- 前端融合:相机小窗 + 上色状态。颜色是浏览器把累积地图投影进这幅画面取的,
+                   和板上 lidar_recorder 那套规则一致(只补没有颜色的点,先到先得) -->
+</div>
+<div class="cam-meta-row">
+<span class="cam-meta" id="brain-lidar-fps">— FPS</span>
+<span class="cam-meta" id="brain-lidar-points">0 点</span>
+<span class="cam-meta" id="brain-lidar-acc-points">累计 0 点</span>
+<span class="cam-meta" id="brain-lidar-kbps">-</span>
+<span class="cam-meta" id="brain-lidar-range">-</span>
+<span class="cam-meta" id="brain-lidar-step">-</span>
+<span class="cam-meta cam-meta-topic" id="brain-lidar-frame">-</span>
+<span class="cam-meta" id="brain-lidar-frame-count">帧 0</span>
+<span class="cam-meta cam-meta-topic lidar-rec-meta" id="brain-lidar-rec-state">正在读取录制状态…</span>
+</div>
+</section></div><div class="brain-visual" data-brain-visual="maps" hidden="" id="brain-visual-maps"><section class="camera-section">
+<div class="camera-toolbar">
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-maps-btn-refresh" type="button">刷新列表</button>
+<button class="lidar-btn" id="brain-maps-btn-reset" type="button">复位视角</button>
+<button class="lidar-btn" id="brain-maps-btn-top" type="button">俯视</button>
+<button class="lidar-btn is-active" id="brain-maps-btn-color" title="相机RGB；未上色点显示灰色" type="button">着色:真彩</button>
+<button aria-pressed="true" class="lidar-btn" id="brain-maps-btn-only-rgb" title="仅显示真实相机颜色，自动取景主要彩色区域" type="button">仅看已上色点</button>
+<button class="lidar-btn" id="brain-maps-btn-clear" type="button">清除显示</button>
+<button class="lidar-btn" id="brain-maps-btn-platform" title="平台上传地址 / 令牌 / 上传设备名" type="button">上传设置</button>
+<label class="lidar-size-ctl">点大小
+                  <input id="brain-maps-point-size" max="0.30" min="0.01" step="0.01" type="range" value="0.05"/>
+<span id="brain-maps-point-size-val">0.05</span>
+</label>
+</div>
+<span class="cam-state" id="brain-maps-view-state">未加载地图</span>
+</div>
+<div class="cam-stage">
+<canvas class="lidar-canvas" id="brain-maps-3d-canvas"></canvas>
+<div class="brain-cam-placeholder" id="brain-maps-placeholder">在「本机地图」列表中点「加载」把某张 pcd 显示到这里<br/>拖动旋转 · 滚轮缩放</div>
+</div>
+<div class="cam-meta-row">
+<span class="cam-meta cam-meta-topic" id="brain-maps-info">未加载地图</span>
+</div>
+</section></div><section class="brain-visual avoidance-map" data-brain-visual="avoidance" hidden="" id="brain-visual-avoidance">
+<div class="visual-map-toolbar"><strong>近场避障图</strong><button class="lidar-btn" data-map-reset="" type="button">复位视图</button>
+<span data-map-status="" role="status">等待避障地图</span></div>
+<canvas aria-label="近场障碍、自由区、未知区和机器人轮廓"></canvas>
+<div class="visual-map-legend"><span class="legend-free">自由</span><span class="legend-obstacle">障碍</span><span class="legend-unknown">未知</span>
+<span>白线：机体</span><span>红线：硬保护</span><span>黄虚线：缓冲区</span></div>
+<p class="visual-map-note">显示雷达原始观测；未知区不会因探索策略而涂成自由。上方为导航 +Y，右方为 +X。滚轮缩放 · 拖拽平移。</p>
+</section></section>
+<aside class="control-panel" id="control-panel">
+<div class="control-tabs-wrap"><div aria-label="功能分组" class="control-tabs-groupbar" role="tablist"><button aria-selected="true" class="tabs-group-btn active" data-tab-group="control" type="button">控制</button><button aria-selected="false" class="tabs-group-btn" data-tab-group="brain" type="button">大脑</button></div><div aria-label="控制方式" class="control-tabs" data-group-tabs="control" role="tablist">
+<button aria-controls="movement-control-view" aria-selected="true" class="active" data-control-tab="movement" id="movement-tab" role="tab">移动控制</button>
+<button aria-controls="sim-control-view" aria-selected="false" data-control-tab="sim" id="sim-tab" role="tab">仿真</button>
+<button aria-controls="ros-control-view" aria-selected="false" data-control-tab="ros" id="ros-tab" role="tab">ROS 指令</button>
+<button aria-controls="joint-control-view" aria-selected="false" data-control-tab="joint" id="joint-tab" role="tab">关节管理</button>
+<button aria-controls="dashboard-control-view" aria-selected="false" data-control-tab="dashboard" id="dashboard-tab" role="tab">数据看板</button>
+<button aria-controls="models-control-view" aria-selected="false" data-control-tab="models" id="models-tab" role="tab">模型管理</button>
+<button aria-controls="rc-control-view" aria-selected="false" data-control-tab="rc" id="rc-tab" role="tab">遥控学习</button>
+<button aria-controls="battery-control-view" aria-selected="false" data-control-tab="battery" id="battery-tab" role="tab">电池</button>
+<button aria-controls="about-control-view" aria-selected="false" data-control-tab="about" id="about-tab" role="tab">关于</button>
+</div><div aria-label="大脑功能" class="control-tabs" data-group-tabs="brain" hidden="" role="tablist"><button aria-controls="brain-helmet-control-view" aria-selected="false" data-control-tab="brain-helmet" id="brain-helmet-tab" role="tab" type="button">作业监护</button><button aria-controls="brain-mission-control-view" aria-selected="false" data-control-tab="brain-mission" id="brain-mission-tab" role="tab" type="button">任务状态</button><button aria-controls="brain-mission-mgr-control-view" aria-selected="false" data-control-tab="brain-mission-mgr" id="brain-mission-mgr-tab" role="tab" type="button">任务管理</button><button aria-controls="brain-avoidance-control-view" aria-selected="false" data-control-tab="brain-avoidance" id="brain-avoidance-tab" role="tab" type="button">避障</button><button aria-controls="brain-maps-control-view" aria-selected="false" data-control-tab="brain-maps" id="brain-maps-tab" role="tab" type="button">地图管理</button><button aria-controls="brain-slam-control-view" aria-selected="false" data-control-tab="brain-slam" id="brain-slam-tab" role="tab" type="button">SLAM · Point-LIO</button><button aria-controls="brain-dog-control-view" aria-selected="false" data-control-tab="brain-dog" id="brain-dog-tab" role="tab" type="button">dog_node</button><button aria-controls="brain-voice-control-view" aria-selected="false" data-control-tab="brain-voice" id="brain-voice-tab" role="tab" type="button">语音生成</button><button aria-controls="brain-peripherals-control-view" aria-selected="false" data-control-tab="brain-peripherals" id="brain-peripherals-tab" role="tab" type="button">外设状态</button><button aria-controls="brain-debug-control-view" aria-selected="false" data-control-tab="brain-debug" id="brain-debug-tab" role="tab" type="button">调试</button><button aria-controls="brain-rosdebug-control-view" aria-selected="false" data-control-tab="brain-rosdebug" id="brain-rosdebug-tab" role="tab" type="button">话题调试</button><button aria-controls="brain-telemetry-control-view" aria-selected="false" data-control-tab="brain-telemetry" id="brain-telemetry-tab" role="tab" type="button">传感器数据</button></div></div>
+<!-- 3D 画布容器(无对应页签,仅承载 scene.js 的 canvas;默认隐藏) -->
+<div class="control-view sim-control-view" hidden="" id="sim-control-view">
+<div aria-label="仿真工具" class="sim-toolbar" id="sim-toolbar"></div>
+<div class="sim-stage" id="sim-stage"></div>
+</div>
+<!-- 移动端「ROS 指令」页签:真机行为命令区由页尾内联脚本从移动控制页搬入 -->
+<div aria-labelledby="ros-tab" class="control-view" hidden="" id="ros-control-view" role="tabpanel">
+</div>
+<!-- 参数报警配置页:阈值规则 + 当前报警列表(规则持久化到 localStorage) -->
+<div aria-labelledby="alarm-tab" class="control-view" hidden="" id="alarm-control-view" role="tabpanel">
+<section aria-label="参数报警配置" class="cartesian-section">
+<div class="section-heading">
+<h2>报警规则</h2>
+<label class="toggle-label"><input checked="" id="alarm-enabled" type="checkbox"/><span>启用报警</span></label>
+</div>
+<p class="config-hint">为电机/IMU 参数配置上下阈值(留空表示不启用该侧),「周期」为越限需持续的帧数(默认 1 = 立即报警)。越限时 3D 模型对应关节会挂红色 ⚠ 标记,并列入下方「当前报警」。规则自动保存到浏览器本地。</p>
+<div class="alarm-rules-list" id="alarm-rules-list"></div>
+<button class="ros-btn alarm-add" id="alarm-add-rule" type="button">+ 添加规则</button>
+<div class="section-heading alarm-active-heading">
+<h2>当前报警</h2>
+<span class="alarm-summary" id="alarm-summary">0 条报警</span>
+</div>
+<ul class="alarm-active-list" id="alarm-active-list">
+<li class="alarm-empty">暂无报警</li>
+</ul>
+</section>
+</div>
+<div class="control-view" hidden="" id="scene-controls-host">
+<div aria-live="polite" class="controls" id="controls"></div>
+</div>
+<div aria-labelledby="cartesian-tab" class="control-view" hidden="" id="cartesian-control-view" role="tabpanel">
+<!-- 四足机器人控制区（模型 2） -->
+<div hidden="" id="quadruped-cartesian">
+<section class="cartesian-section">
+<div class="section-heading"><h2>姿态预设</h2></div>
+<div aria-label="姿态预设" class="presets">
+<button data-preset="home">归零</button>
+<button id="posture-stand">站立</button>
+<button id="quad-base-reset">底盘复位</button>
+</div>
+</section>
+<section class="cartesian-section">
+<div class="section-heading"><h2>机身位姿</h2><output id="body-pose-readout">X 0.00 · Y 0.00 · Z 0.15</output></div>
+<div class="cartesian-stepper" data-body-axis="x"><span>X 位移 / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-body-axis="y"><span>Y 位移 / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-body-axis="z"><span>Z 高度 / m</span><button class="stepper-button" type="button">↓</button><output>0.150</output><button class="stepper-button" type="button">↑</button></div>
+<div class="cartesian-stepper" data-body-axis="roll"><span>Roll / rad</span><button class="stepper-button" type="button">↻</button><output>0.00</output><button class="stepper-button" type="button">↺</button></div>
+<div class="cartesian-stepper" data-body-axis="pitch"><span>Pitch / rad</span><button class="stepper-button" type="button">↻</button><output>0.00</output><button class="stepper-button" type="button">↺</button></div>
+<div class="cartesian-stepper" data-body-axis="yaw"><span>Yaw / rad</span><button class="stepper-button" type="button">↻</button><output>0.00</output><button class="stepper-button" type="button">↺</button></div>
+<button class="wide-command" id="body-reset" type="button">机身复位</button>
+</section>
+<section class="cartesian-section">
+<div class="section-heading"><h2>单腿末端 (IK)</h2><label class="toggle-label"><input id="ik-orientation-quad" type="checkbox"/><span>姿态约束</span></label></div>
+<div aria-label="腿部选择" class="arm-tabs" role="tablist">
+<button aria-selected="true" class="active" data-leg-tab="FL" role="tab">左前腿</button>
+<button aria-selected="false" data-leg-tab="FR" role="tab">右前腿</button>
+<button aria-selected="false" data-leg-tab="RL" role="tab">左后腿</button>
+<button aria-selected="false" data-leg-tab="RR" role="tab">右后腿</button>
+</div>
+<div id="cartesian-legs">
+<div class="leg-control-page" data-leg="FL">
+<div class="cartesian-stepper" data-axis="x"><span>X / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="y"><span>Y / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="z"><span>Z / m</span><button class="stepper-button" type="button">↓</button><output>0.000</output><button class="stepper-button" type="button">↑</button></div>
+<button class="wide-command leg-reset" type="button">左前腿复位</button>
+<div class="ik-status"><span>机身坐标系</span><strong class="ik-msg">当前足端位姿</strong></div>
+</div>
+<div class="leg-control-page" data-leg="FR" hidden="">
+<div class="cartesian-stepper" data-axis="x"><span>X / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="y"><span>Y / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="z"><span>Z / m</span><button class="stepper-button" type="button">↓</button><output>0.000</output><button class="stepper-button" type="button">↑</button></div>
+<button class="wide-command leg-reset" type="button">右前腿复位</button>
+<div class="ik-status"><span>机身坐标系</span><strong class="ik-msg">当前足端位姿</strong></div>
+</div>
+<div class="leg-control-page" data-leg="RL" hidden="">
+<div class="cartesian-stepper" data-axis="x"><span>X / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="y"><span>Y / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="z"><span>Z / m</span><button class="stepper-button" type="button">↓</button><output>0.000</output><button class="stepper-button" type="button">↑</button></div>
+<button class="wide-command leg-reset" type="button">左后腿复位</button>
+<div class="ik-status"><span>机身坐标系</span><strong class="ik-msg">当前足端位姿</strong></div>
+</div>
+<div class="leg-control-page" data-leg="RR" hidden="">
+<div class="cartesian-stepper" data-axis="x"><span>X / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="y"><span>Y / m</span><button class="stepper-button" type="button">←</button><output>0.000</output><button class="stepper-button" type="button">→</button></div>
+<div class="cartesian-stepper" data-axis="z"><span>Z / m</span><button class="stepper-button" type="button">↓</button><output>0.000</output><button class="stepper-button" type="button">↑</button></div>
+<button class="wide-command leg-reset" type="button">右后腿复位</button>
+<div class="ik-status"><span>机身坐标系</span><strong class="ik-msg">当前足端位姿</strong></div>
+</div>
+</div>
+</section>
+</div>
+</div>
+<div aria-labelledby="curves-tab" class="control-view" hidden="" id="curves-control-view" role="tabpanel">
+<!-- ① IMU 数据面板 -->
+<section aria-label="IMU 数据" class="cartesian-section imu-section">
+<div class="section-heading imu-heading">
+<h2>IMU 数据</h2>
+<div aria-label="IMU 显示工具" class="imu-tools">
+<output class="imu-status" id="imu-status" title="IMU 数据流状态">未连接</output>
+</div>
+</div>
+<!-- 15 条 IMU 关键量 sparkline 曲线 -->
+<div class="imu-curves">
+<div class="curves-legend imu-legend">
+<span class="legend-dot legend-imu-rpy"> </span> Roll/Pitch/Yaw
+                <span class="legend-dot legend-imu-acc"> </span> Accel
+                <span class="legend-dot legend-imu-gyro"> </span> Gyro
+                <span class="legend-dot legend-imu-pos"> </span> NED Position
+                <span class="legend-dot legend-imu-vel"> </span> Body Velocity
+              </div>
+<div class="curves-list imu-curves-list" id="imu-curves-list"><!-- IMU 曲线行由 curves.js 动态生成 --></div>
+</div>
+</section>
+<!-- ② 摇杆输出 -->
+<section aria-label="摇杆输出" class="cartesian-section joy-section">
+<div class="section-heading joy-heading">
+<h2>摇杆输出</h2>
+<div aria-label="摇杆曲线状态" class="joy-tools">
+<output class="joy-status" id="joy-status" title="摇杆操作状态">待操作</output>
+</div>
+</div>
+<div class="joy-curves">
+<div class="curves-list joystick-curves-list" id="joystick-curves-list"><!-- 摇杆曲线行由 curves.js 动态生成 --></div>
+</div>
+</section>
+<!-- ③ 电机数据 -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>电机数据</h2>
+<div aria-label="曲线工具栏" class="curves-tools">
+<label class="curves-tool-label">
+<select id="curves-window" title="显示时间窗口">
+<option value="5">5 秒</option>
+<option selected="" value="10">10 秒</option>
+<option value="30">30 秒</option>
+<option value="60">60 秒</option>
+</select>
+</label>
+<label class="curves-tool-checkbox" title="暂停记录">
+<input id="curves-pause" type="checkbox"/><span>暂停</span>
+</label>
+<button class="curves-tool-btn" id="curves-clear" type="button">清除</button>
+<span class="curves-hint">滚轮缩放 · 双击复位</span>
+</div>
+<div class="curves-seekbar" id="curves-seekbar" title="拖拽浏览历史数据">
+<div class="seekbar-track"></div>
+<div class="seekbar-thumb"></div>
+<span class="seekbar-label">实时</span>
+</div>
+</div>
+<div class="curves-legend">
+<span class="legend-dot legend-real"></span> 实际值 real
+              <span class="legend-dot legend-target"></span> 指令值 target
+            </div>
+<div class="curves-list" id="curves-list"><!-- 每条关节行由 curves.js 动态生成 --></div>
+</section>
+</div>
+<div aria-labelledby="movement-tab" class="control-view" hidden="" id="movement-control-view" role="tabpanel">
+<section class="tracked-drive" data-tracked-drive aria-label="差速车控制">
+<h2>差速车控制</h2>
+<p data-drive-status role="status" aria-live="polite">正在连接底盘…</p>
+<button data-drive-arm type="button" disabled>启用手柄</button>
+<div class="tracked-levers" role="group" aria-label="油门和转向">
+  <label>油门 <span>前进（上拉）</span><input data-drive-throttle class="tracked-lever" aria-label="油门" type="range" min="-100" max="100" value="0" orient="vertical" disabled><span>后退（下拉）</span></label>
+  <label>转向 <span>左转（上拉）</span><input data-drive-steering class="tracked-lever" aria-label="转向" type="range" min="-100" max="100" value="0" orient="vertical" disabled><span>右转（下拉）</span></label>
+</div>
+<p data-drive-pwm>目标 PWM 未连接</p>
+<button data-drive-stop type="button">停车并锁定</button>
+<p><a id="jt16-legacy-link" href="#">打开 JT16 避障规划与录制</a></p></section>
+<div aria-label="最近一次 cmd_vel" class="twist-readout">
+<div class="twist-head">
+<span class="twist-title">Twist /rl_real/cmd_vel</span>
+<span class="twist-count" id="twist-count">0 帧</span>
+</div>
+<div class="twist-vals">
+<label class="twist-v" title="点击启用/禁用该方向输出"><input checked="" data-axis="x" type="checkbox"/><span class="twist-v-top"><span class="twist-axis">x</span><span class="twist-unit">m/s</span></span><output id="twist-lin-x">0.00</output><span class="twist-gauge"><i class="twist-gauge-fill" id="twist-gauge-x"></i></span></label>
+<label class="twist-v" title="点击启用/禁用该方向输出"><input data-axis="y" type="checkbox"/><span class="twist-v-top"><span class="twist-axis">y</span><span class="twist-unit">m/s</span></span><output id="twist-lin-y">0.00</output><span class="twist-gauge"><i class="twist-gauge-fill" id="twist-gauge-y"></i></span></label>
+<label class="twist-v" title="点击启用/禁用该方向输出"><input data-axis="z" type="checkbox"/><span class="twist-v-top"><span class="twist-axis">z</span><span class="twist-unit">m/s</span></span><output id="twist-lin-z">0.00</output><span class="twist-gauge"><i class="twist-gauge-fill" id="twist-gauge-z"></i></span></label>
+<label class="twist-v" title="点击启用/禁用该方向输出"><input checked="" data-axis="omega" type="checkbox"/><span class="twist-v-top"><span class="twist-axis">ω</span><span class="twist-unit">rad/s</span></span><output id="twist-ang-z">0.00</output><span class="twist-gauge"><i class="twist-gauge-fill" id="twist-gauge-w"></i></span></label>
+</div>
+</div>
+<!-- 当前姿态显示:后端 8Hz posture 帧驱动(趴下/站立/强化学习/切换中) -->
+<div aria-label="当前机器人姿态" class="posture-bar">
+<div class="posture-head">
+<span class="posture-bar-label">当前姿态</span>
+<span class="posture-fsm" title="FSM 当前状态名"></span>
+<!-- BMS 剩余电量(充放静状态已融合:充电显 ⚡、放/静显 🔋):
+                   由电池页 bms_data 帧驱动(蓝牙后台常驻,切到本页即可见) -->
+<span class="move-batt-soc" id="move-batt-soc" title="BMS 剩余电量">🔋 --%</span>
+</div>
+<div class="posture-pills">
+<span class="posture-pill posture-unknown" title="FSM 状态机原始状态">— 未知 —</span>
+</div>
+</div>
+<section class="ros-movement-section">
+<div class="section-heading">
+<span>真机 ROS 命令</span>
+<span class="ros-status-pill ros-offline" id="ros-cmd-status" title="ROS 未连接时按钮无效">ROS 离线</span>
+</div>
+<div aria-label="行为命令" class="behavior-pills">
+<button class="behavior-pill is-stand" data-behavior="getup" type="button">站立 · getup</button>
+<button class="behavior-pill is-crouch" data-behavior="getdown" type="button">趴下 · getdown</button>
+<button class="behavior-pill is-passive" data-behavior="passive" type="button">被动 · passive</button>
+<button class="behavior-pill is-loco" data-behavior="locomotion" title="进入强化学习行走前自动做站立校验,未站稳则拒绝" type="button">进入强化学习</button>
+<button class="behavior-pill is-block" data-behavior="rl_block" title="立即切断强化学习输出并原地保持(SafeHold),需 getup 恢复" type="button">退出强化学习</button>
+<button class="behavior-pill is-check" data-behavior="probe_motors" title="逐个给 16 台电机发小角度偏移检测是否可控(约3~6s,失败自动重测),结果仅供参考不自动恢复" type="button">探针检测 · probe</button>
+<button class="behavior-pill" data-behavior="vel_stop" type="button">速度清零 · vel_stop</button>
+<button class="behavior-pill" data-behavior="zero" type="button">电机置零 · zero</button>
+<button class="behavior-pill is-check check-stand-btn" title="卧姿校验(趴下→站立前):检查电机零位和 IMU 状态(不触发站立)。结果作为起立门禁记录,趴下后作废,每次起立前需重新校验" type="button">卧姿校验</button>
+<button class="behavior-pill is-checkstanding check-standing-btn" title="站姿校验(进入强化学习前):12 个腿关节是否站在期望站姿且静止(不触发动作)" type="button">站姿校验</button>
+<button class="behavior-pill" id="ros-can-init" title="CAN 初始化:重跑 can_setup.sh,按 USB 序列号重命名 can0~4 并重新 UP。初始化期间 CAN 瞬断约 1~2 秒,请在趴姿/吊装状态下执行" type="button">CAN 初始化</button>
+</div>
+</section>
+<div hidden="" id="movement-quadruped-chassis">
+<section class="cartesian-section chassis-section">
+<div aria-label="摇杆速度上限" class="joy-speed-bars" role="group">
+<div class="joy-gear-bar">
+<span class="joy-gear-label">线速度</span>
+<div class="joy-gear-track-wrap">
+<input aria-label="线速度上限,0 到 1.5 m/s" class="joy-gear-slider joy-lin-slider" max="1.5" min="0" step="0.05" title="摇杆满偏线速度上限,0~1.5 m/s 连续可调" type="range" value="0.5">
+</input></div>
+<output class="joy-gear-val joy-lin-val">0.50</output>
+<span class="joy-gear-unit">m/s</span>
+</div>
+<div class="joy-gear-bar">
+<span class="joy-gear-label">角速度</span>
+<div class="joy-gear-track-wrap">
+<input aria-label="角速度上限,0 到 1.5 rad/s" class="joy-gear-slider joy-ang-slider" max="1.5" min="0" step="0.05" title="摇杆满偏角速度上限,0~1.5 rad/s 连续可调" type="range" value="0.5">
+</input></div>
+<output class="joy-gear-val joy-ang-val">0.50</output>
+<span class="joy-gear-unit">rad/s</span>
+</div>
+</div>
+<div class="joy-lock-bar">
+<button aria-pressed="false" class="joy-lock-btn" id="joy-cruise-lock" title="速度锁定(定速巡航,左杆):开启瞬间保持当前 X/Y 速度,之后左杆松手不回正、不衰减;关闭立即停车并恢复松手回中。右杆 ω/Z 不受影响" type="button">
+<span aria-hidden="true" class="joy-lock-dot"></span><span class="joy-lock-text">速度锁定：关</span>
+</button>
+<button aria-pressed="false" class="joy-lock-btn" id="joy-cruise-lock-z" title="转向锁定(定速巡航,右杆):开启瞬间保持当前 ω 角速度与 Z 高度,之后右杆松手不回正、不衰减;关闭立即转向归零、Z 回站姿并恢复松手回中。左杆 vx/vy 不受影响" type="button">
+<span aria-hidden="true" class="joy-lock-dot"></span><span class="joy-lock-text">转向锁定：关</span>
+</button>
+</div>
+<!-- 一键安全起立:卧姿校验 → 探针检测 → 起立 → 站姿确认 → 进入强化学习,任一环节失败立即中止。
+                   5 段进度条融合在按钮底边,由后端 safe_getup notify 帧驱动 -->
+<div class="safe-getup-bar">
+<div class="safe-getup-actions">
+<button class="safe-getup-btn" title="一键安全起立并进入强化学习:依次执行卧姿校验、16台电机探针、起立,站稳后自动做站姿校验确认,通过后自动进入强化学习;任一环节不通过立即中止,不会带隐患起立" type="button">
+<span aria-hidden="true" class="safe-getup-icon">🛡</span><span class="safe-getup-label">安全起立</span>
+<span aria-hidden="true" class="safe-getup-track">
+<i class="sg-seg" data-step="lie" title="①卧姿校验"></i>
+<i class="sg-seg" data-step="probe" title="②探针检测"></i>
+<i class="sg-seg" data-step="getup" title="③起立"></i>
+<i class="sg-seg" data-step="stand" title="④站姿确认"></i>
+<i class="sg-seg" data-step="rl" title="⑤进入强化学习"></i>
+</span>
+</button>
+<button class="safe-getdown-btn" title="趴下(getdown):立即退出强化学习并收腿趴下。安全起立流程运行中禁用" type="button">
+<span aria-hidden="true">⬇</span><span>趴下</span>
+</button>
+</div>
+</div>
+<div class="joystick-dual">
+<div class="joy-col">
+<span class="joy-col-label">移动 X/Y</span>
+<div aria-label="移动摇杆" class="joystick" id="quad-chassis-joystick" title="上=前进 下=后退 左右=横移,松开停止">
+<div class="joystick-knob"></div>
+</div>
+</div>
+<div class="joy-col">
+<span class="joy-col-label">高度 Z / 旋转 ω</span>
+<div aria-label="高度旋转摇杆" class="joystick" id="quad-chassis-joystick-z" title="上=升高 下=降低 左右=旋转,松开回中">
+<div class="joystick-knob"></div>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+<!-- 数据看板:电机 + IMU 数字一览(单页) -->
+<!-- 移动端「模型」页签:策略模型查看与切换(复用 sysadmin.js 模型页逻辑,
+             结构与 PC index.html models-control-view 一致;移动端不提供新建/终端) -->
+<div aria-labelledby="models-tab" class="control-view" hidden="" id="models-control-view" role="tabpanel">
+<section class="sys-section">
+<!-- 隐藏终端挂载点: initSysAdmin 以 #sys-term-mount 存在为初始化门禁,
+                 移动端不提供终端 UI, 仅放置空容器使模型页逻辑生效(无终端按钮,不会建会话) -->
+<div hidden="" id="sys-term-mount"></div>
+<div class="section-heading">
+<span>主控模型管理</span>
+<span class="sys-ftp-status" id="sys-model-status">加载中…</span>
+</div>
+<div class="sys-power-bar">
+<button class="ros-btn" id="sys-model-refresh" type="button">刷新</button>
+<input autocomplete="off" class="sys-ftp-search" id="sys-model-search" placeholder="🔍 搜索模型配置/文件名" type="search">
+<span class="sys-hint">「启用」改写 config.yaml 的 model_name,无需重启服务:先趴下(退出强化学习),再重新进入强化学习即热加载新模型;HR 日志文件名随所选模型自动切换。</span>
+</input></div>
+<div class="sys-model-body" id="sys-model-body"></div>
+<div class="sys-ftp-pager" hidden="" id="sys-model-pager">
+<button class="ros-btn" id="sys-model-page-prev" type="button">‹ 上一页</button>
+<div class="sys-ftp-page-nums" id="sys-model-page-nums"></div>
+<button class="ros-btn" id="sys-model-page-next" type="button">下一页 ›</button>
+</div>
+</section>
+</div>
+<div aria-labelledby="dashboard-tab" class="control-view" hidden="" id="dashboard-control-view" role="tabpanel">
+<!-- ① 电机数据:全部受控关节的 实际/目标/偏差/速度 -->
+<section class="dashboard-section">
+<div class="section-heading">
+<h2>电机数据</h2>
+</div>
+<!-- 视图切换(仅四足模型显示):
+                 按字段 = 4×4 网格,行 FL/FR/RL/RR、列 髋/大腿/小腿/轮,一次只显示一个
+                          指标的全 16 台电机值,便于比对「相同项」;
+                 按电机 = 每台一张卡片,看单机全貌。选择持久化到 localStorage。 -->
+<div class="dash-view-bar" hidden="" id="dash-view-bar">
+<div aria-label="看板视图" class="dash-view-switch" role="group">
+<button class="dash-view-btn is-active" data-dash-view="field" type="button">按字段</button>
+<button class="dash-view-btn" data-dash-view="motor" type="button">按电机</button>
+</div>
+<div aria-label="指标选择" class="dash-field-chips" id="dash-field-chips" role="group"></div>
+</div>
+<div class="dash-scroll">
+<div aria-hidden="true" class="dashboard-motor-head">
+<span>序号</span><span>关节</span><span title="真机 CAN 总线 ID：髋关节=4、大腿=3、小腿=2、足端轮=1，悬停各行可查看 MasterID">CAN ID</span><span>目标位置</span><span>实际位置</span><span>目标速度</span><span>实际速度</span><span>目标力矩</span><span>实际力矩</span><span title="位置比例增益（刚度）：跟踪目标位置的“弹簧硬度”，越大关节越硬">kp 刚度</span><span title="速度微分增益（阻尼）：抑制振动，越大运动越平稳、响应变钝">kd 阻尼</span><span title="电机温度（°C）">温度 °C</span><span title="距上次收到该电机有效反馈的时间：正常毫秒级；≥0.5s 橙色、≥1s 红色视为断线；“等待”表示从未解析到该电机反馈">更新</span>
+</div>
+<div class="dashboard-motor-grid" id="dashboard-motor-grid"></div>
+</div>
+<!-- 按字段视图:同一指标的全机 16 格矩阵(值由 dashboard.js 填充),与置零矩阵同构 -->
+<div class="dashboard-field-grid" hidden="" id="dashboard-field-grid"></div>
+</section>
+<!-- ② IMU 数据:姿态/四元数/加速度/角速度/位置/速度 共 19 项 -->
+<section class="dashboard-section">
+<div class="section-heading">
+<h2>IMU 数据</h2>
+</div>
+<div class="dashboard-imu-grid" id="dashboard-imu-grid"></div>
+</section>
+</div>
+<!-- 相机(Insight 9):彩色/红外画面 + 相机 IMU + VIO 位姿/状态 -->
+<div aria-labelledby="camera-tab" class="control-view" hidden="" id="camera-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="camera-toolbar">
+<div aria-label="相机画面通道" class="cam-channels" role="tablist">
+<button class="cam-ch is-active" data-cam-channel="color" type="button">彩色 · color</button>
+<button class="cam-ch" data-cam-channel="infra1" type="button">左红外 · infra1</button>
+<button class="cam-ch" data-cam-channel="infra2" type="button">右红外 · infra2</button>
+</div>
+<span class="cam-state" id="cam-stream-state">ROS 未连接</span>
+</div>
+<div class="cam-stage">
+<img alt="相机彩色画面(compressed JPEG)" class="cam-layer" hidden="" id="cam-color-img"/>
+<canvas class="cam-layer" hidden="" id="cam-infra1-canvas"></canvas>
+<canvas class="cam-layer" hidden="" id="cam-infra2-canvas"></canvas>
+<div class="cam-placeholder" id="cam-placeholder">连接 ROS 并停留在本页签后显示相机画面<br/>彩色 / 红外话题使用 best_effort QoS</div>
+<div class="cam-overlay" id="cam-overlay"></div>
+</div>
+<div class="cam-meta-row">
+<span class="cam-meta" id="cam-fps">— FPS</span>
+<span class="cam-meta cam-meta-topic" id="cam-topic" title="">等待首帧…</span>
+<span class="cam-meta" id="cam-resolution">-</span>
+<span class="cam-meta" id="cam-encoding">-</span>
+<span class="cam-meta" id="cam-frames">帧 0</span>
+<span class="cam-meta" id="cam-bytes">-</span>
+</div>
+</section>
+<section class="camera-data">
+<div class="cam-card">
+<div class="section-heading"><h2>相机 IMU</h2><span class="cam-card-topic">/camera/camera/imu</span></div>
+<div class="cam-datagrid">
+<span class="cam-dim-label">加速度 m/s²</span>
+<span class="cam-dim">X <b id="cam-acc-x">-</b></span>
+<span class="cam-dim">Y <b id="cam-acc-y">-</b></span>
+<span class="cam-dim">Z <b id="cam-acc-z">-</b></span>
+<span class="cam-dim-label">角速度 rad/s</span>
+<span class="cam-dim">X <b id="cam-gyr-x">-</b></span>
+<span class="cam-dim">Y <b id="cam-gyr-y">-</b></span>
+<span class="cam-dim">Z <b id="cam-gyr-z">-</b></span>
+</div>
+</div>
+<div class="cam-card">
+<div class="section-heading"><h2>vSLAM 位姿</h2><span class="cam-card-topic">/camera/camera/vio_100hz</span></div>
+<div class="cam-datagrid">
+<span class="cam-dim-label">位置 m</span>
+<span class="cam-dim">X <b id="cam-vio-x">-</b></span>
+<span class="cam-dim">Y <b id="cam-vio-y">-</b></span>
+<span class="cam-dim">Z <b id="cam-vio-z">-</b></span>
+</div>
+<div class="cam-quat">四元数 <b id="cam-vio-q">-</b></div>
+</div>
+<div class="cam-card">
+<div class="section-heading"><h2>VIO 状态</h2><span class="cam-card-topic">/camera/camera/vio_status</span></div>
+<pre class="cam-status-pre" id="cam-vio-status-text">-</pre>
+</div>
+</section>
+</div>
+<!-- Livox MID-360 雷达:3D 点云 + 内置 BMI088 IMU -->
+<div aria-labelledby="lidar-tab" class="control-view" hidden="" id="lidar-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="camera-toolbar">
+<div class="lidar-tools">
+<button class="lidar-btn" id="lidar-btn-reset" type="button">复位视角</button>
+<button class="lidar-btn" id="lidar-btn-top" type="button">俯视</button>
+<button class="lidar-btn" id="lidar-btn-side" type="button">侧视</button>
+<button class="lidar-btn" id="lidar-btn-rotate" type="button">自动旋转</button>
+<button class="lidar-btn" id="lidar-btn-color" type="button">着色:高度</button>
+<button class="lidar-btn is-active" id="lidar-btn-acc" type="button">累加建图</button>
+<button class="lidar-btn" id="lidar-btn-clear" type="button">清空</button>
+<label class="lidar-size-ctl">点大小
+                  <input id="lidar-point-size" max="0.30" min="0.01" step="0.01" type="range" value="0.05">
+<span id="lidar-point-size-val">0.05</span>
+</input></label>
+</div>
+<span class="cam-state" id="lidar-stream-state">ROS 未连接</span>
+</div>
+<div class="cam-stage">
+<canvas class="lidar-canvas" id="lidar-3d-canvas"></canvas>
+<div class="cam-placeholder" id="lidar-placeholder">连接 ROS 并停留在本页签后显示 3D 点云<br/>/livox/lidar · PointCloud2 · best_effort QoS(可拖拽旋转/滚轮缩放)</div>
+</div>
+<div class="cam-meta-row">
+<span class="cam-meta" id="lidar-fps">— FPS</span>
+<span class="cam-meta" id="lidar-points">0 点</span>
+<span class="cam-meta" id="lidar-acc-points">累计 0 点</span>
+<span class="cam-meta" id="lidar-kbps">-</span>
+<span class="cam-meta" id="lidar-range">-</span>
+<span class="cam-meta" id="lidar-step">-</span>
+<span class="cam-meta cam-meta-topic" id="lidar-frame">-</span>
+<span class="cam-meta" id="lidar-frame-count">帧 0</span>
+</div>
+</section>
+<section class="camera-data">
+<div class="cam-card">
+<div class="section-heading"><h2>雷达内置 IMU · BMI088</h2><span class="cam-card-topic">/livox/imu · 200Hz</span></div>
+<div class="cam-datagrid">
+<span class="cam-dim-label">加速度 m/s²</span>
+<span class="cam-dim">X <b id="lidar-acc-x">-</b></span>
+<span class="cam-dim">Y <b id="lidar-acc-y">-</b></span>
+<span class="cam-dim">Z <b id="lidar-acc-z">-</b></span>
+<span class="cam-dim-label">角速度 rad/s</span>
+<span class="cam-dim">X <b id="lidar-gyr-x">-</b></span>
+<span class="cam-dim">Y <b id="lidar-gyr-y">-</b></span>
+<span class="cam-dim">Z <b id="lidar-gyr-z">-</b></span>
+<span class="cam-dim-label">角速度 °/s</span>
+<span class="cam-dim">X <b id="lidar-gyr-x-d">-</b></span>
+<span class="cam-dim">Y <b id="lidar-gyr-y-d">-</b></span>
+<span class="cam-dim">Z <b id="lidar-gyr-z-d">-</b></span>
+</div>
+</div>
+<div class="cam-card lidar-atti-card">
+<div class="section-heading"><h2>姿态(重力估计)</h2></div>
+<canvas class="lidar-atti" height="132" id="lidar-atti" width="132"></canvas>
+</div>
+<div class="cam-card">
+<div class="section-heading"><h2>实时波形</h2><span class="lidar-wave-legend">
+<i style="background:#ff7a7a"></i>aX <i style="background:#7ee08a"></i>aY <i style="background:#6db6ff"></i>aZ
+                <i style="background:#c96565"></i>ωX <i style="background:#5fae6b"></i>ωY <i style="background:#568bc9"></i>ωZ
+              </span></div>
+<canvas class="lidar-wave" height="110" id="lidar-wave" width="600"></canvas>
+</div>
+</section>
+</div>
+<!-- 关节管理:置零(电机零点校准) + 电机可控性探针 -->
+<div aria-labelledby="joint-tab" class="control-view" hidden="" id="joint-control-view" role="tabpanel">
+<!-- 置零:单电机选择矩阵 + 单电机/全部置零(危险操作,仅趴下/被动态使用) -->
+<section class="zero-section">
+<div class="section-heading">
+<h2>电机置零</h2>
+<span class="zero-red-hint">⚠ 危险操作:仅趴下/被动状态时使用</span>
+</div>
+<div class="zero-warning">
+              格内数值为实时位置(rad),<b class="zero-red-hint">红色 = 偏离零位 &gt; 0.1 rad</b>。
+            </div>
+<div aria-hidden="true" class="zero-grid-header">
+<span>髋关节</span><span>大腿</span><span>小腿</span><span>足端轮</span>
+</div>
+<div aria-label="电机选择矩阵(4 腿 × 4 关节,可多选)" class="zero-motor-grid" id="zero-motor-grid"></div>
+<div class="zero-footer">
+<span class="zero-selected-label" id="zero-selected-label">未选择电机</span>
+<button class="behavior-pill zero-select-red-btn" data-ui-only="" id="zero-select-red-btn" title="一键选中所有偏离零位超过 0.1 rad 的电机" type="button">全选标红</button>
+<button class="behavior-pill zero-motor-btn" disabled="" id="zero-motor-btn" title="对选中的电机逐个执行置零(二次确认)" type="button">置零选中</button>
+<button class="behavior-pill zero-all-btn" data-behavior="zero" title="遍历 16 个电机全部置零" type="button">全部置零</button>
+</div>
+</section>
+<!-- 电机探针:已合并到上方置零矩阵,每个格子自带探针按钮+状态 -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>电机可控性探针</h2>
+</div>
+<div class="probe-toolbar">
+<button class="behavior-pill is-check" disabled="" id="probe-selected-btn" title="对选中的电机逐个执行探针" type="button">探针选中</button>
+<button class="behavior-pill is-check" data-behavior="probe_motors" id="probe-all-btn" type="button">全部</button>
+<button class="behavior-pill is-check probe-leg-btn" data-leg="0" type="button">FL</button>
+<button class="behavior-pill is-check probe-leg-btn" data-leg="1" type="button">FR</button>
+<button class="behavior-pill is-check probe-leg-btn" data-leg="2" type="button">RL</button>
+<button class="behavior-pill is-check probe-leg-btn" data-leg="3" type="button">RR</button>
+<span class="probe-status" id="probe-status">待机</span>
+</div>
+</section>
+</div>
+<!-- ROS 话题调试:接收区(顶部全宽) + 话题列表/发送区(左右布局) -->
+<div aria-labelledby="rosdebug-tab" class="control-view" hidden="" id="rosdebug-control-view" role="tabpanel">
+<!-- ① 接收区(顶部全宽) -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>接收区</h2>
+<output class="imu-status" id="ros-debug-rx-count" title="累计收到条数">0 条</output>
+</div>
+<div class="ros-debug-io-row">
+<div class="ros-debug-stack">
+<div class="ros-debug-dd">
+<input aria-label="接收话题名" autocomplete="off" class="ros-url-input" id="ros-debug-rx-topic" placeholder="/topic_name" spellcheck="false" type="text"/>
+<button aria-label="清空话题名" class="ros-dd-clear" id="ros-debug-rx-topic-clear" title="清空话题名" type="button">×</button>
+<div class="ros-debug-dd-panel" hidden="" id="ros-debug-rx-dd"></div>
+</div>
+<div class="ros-debug-dd">
+<input aria-label="接收消息类型" autocomplete="off" class="ros-url-input" id="ros-debug-rx-type" placeholder="std_msgs/msg/String" spellcheck="false" type="text"/>
+<button aria-label="清空消息类型" class="ros-dd-clear" id="ros-debug-rx-type-clear" title="清空消息类型" type="button">×</button>
+</div>
+</div>
+<div class="ros-debug-btn-grid">
+<button class="curves-tool-btn" id="ros-debug-topics-refresh" title="重新获取 rosbridge 上的话题列表" type="button">刷新</button>
+<button class="ros-btn" id="ros-debug-rx-toggle" type="button">订阅</button>
+<label class="curves-tool-checkbox" title="暂停后仍计数,但不显示新消息">
+<input id="ros-debug-rx-pause" type="checkbox"/><span>暂停</span>
+</label>
+<button class="curves-tool-btn" id="ros-debug-rx-clear" type="button">清空</button>
+</div>
+</div>
+<p class="config-hint" id="ros-debug-hint">连接 ROS 后,点击「刷新」获取话题,或在话题输入框下拉中直接选择。</p>
+<div aria-live="polite" class="ros-debug-log" id="ros-debug-rx-log"></div>
+</section>
+<!-- ② 发送区(全宽) -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>发送区</h2>
+<output class="imu-status" id="ros-debug-tx-status" title="发送状态">未发布</output>
+</div>
+<div class="ros-debug-io-row">
+<div class="ros-debug-stack">
+<div class="ros-debug-dd">
+<input aria-label="发送话题名" autocomplete="off" class="ros-url-input" id="ros-debug-tx-topic" placeholder="/topic_name" spellcheck="false" type="text"/>
+<button aria-label="清空话题名" class="ros-dd-clear" id="ros-debug-tx-topic-clear" title="清空话题名" type="button">×</button>
+<div class="ros-debug-dd-panel" hidden="" id="ros-debug-tx-dd"></div>
+</div>
+<div class="ros-debug-dd">
+<input aria-label="发送消息类型" autocomplete="off" class="ros-url-input" id="ros-debug-tx-type" placeholder="std_msgs/msg/String" spellcheck="false" type="text"/>
+<button aria-label="清空消息类型" class="ros-dd-clear" id="ros-debug-tx-type-clear" title="清空消息类型" type="button">×</button>
+</div>
+</div>
+<div class="ros-debug-btn-grid ros-debug-btn-grid--col">
+<button class="ros-btn" id="ros-debug-tx-send" type="button">发布一次</button>
+<button class="ros-btn" id="ros-debug-tx-stop" type="button">停止发布</button>
+</div>
+</div>
+<textarea aria-label="发送消息 JSON" class="ros-debug-payload" id="ros-debug-tx-payload" placeholder='{"data": "hello"}  — 消息体 JSON 对象,类型需与话题匹配' rows="4" spellcheck="false"></textarea>
+</section>
+</div>
+<!-- 遥控学习页签:CH340 串口学习/克隆(后端 web_server 独占串口,与控制环隔离) -->
+<div aria-labelledby="rc-tab" class="control-view" hidden="" id="rc-control-view" role="tabpanel">
+<section class="sys-section">
+<div class="section-heading">
+<span>遥控学习 / 克隆</span>
+<button class="ros-btn" id="rc-refresh" style="font-size:12px;padding:2px 10px" type="button">⟳ 刷新</button>
+</div>
+<!-- 设备状态 -->
+<div class="sys-power-bar">
+<span class="ros-status-pill ros-offline" id="rc-dev-status">设备状态</span>
+<span id="rc-dev-path" style="font-size:12px;color:#8fa3b8"></span>
+<span class="ros-status-pill" id="rc-learn-state">未学习</span>
+</div>
+<!-- 命名、学习、发送与保存 -->
+<div class="sys-power-bar">
+<input class="sys-ftp-path" id="rc-name-input" placeholder="名称(留空用 hex)" style="max-width:160px" type="text">
+<input class="sys-ftp-path" id="rc-pending-hex" placeholder="待保存 hex(可编辑)" spellcheck="false" style="max-width:130px;font-family:monospace" type="text">
+<button class="ros-btn" id="rc-learn-btn" type="button">学习</button>
+<button class="ros-btn" id="rc-test-btn" type="button">发送</button>
+<button class="ros-btn" id="rc-save-btn" type="button">保存</button>
+<button class="ros-btn" id="rc-clear-btn" type="button">清除</button>
+</input></input></div>
+<p class="config-hint">开启学习后触发其它遥控器;捕获到的有效帧自动填入「待保存 hex」,可点「发送」验证,再点「保存」落盘(名称留空时默认用该 hex);「清除」清空名称与待保存 hex。</p>
+<!-- 已学码列表 -->
+<div class="section-heading">
+<span>已学码</span>
+<span id="rc-list-count" style="font-size:12px;color:#8fa3b8">0 条</span>
+</div>
+<div class="sys-svclist-wrap">
+<table class="sys-ftp-table" id="rc-table">
+<thead><tr><th>ID</th><th>名称</th><th>HEX</th><th>时间</th><th>操作</th></tr></thead>
+<tbody id="rc-table-body"><tr><td colspan="5" style="color:#8fa3b8">暂无已学码</td></tr></tbody>
+</table>
+</div>
+<div hidden="" id="rc-result" style="font-size:12px;padding:4px 2px;color:#8fa3b8"></div>
+</section>
+</div>
+<!-- 电池页签:通过 web_server 蓝牙 BLE 线程读取 BMS(后台常驻连接) -->
+<div aria-labelledby="battery-tab" class="control-view" hidden="" id="battery-control-view" role="tabpanel">
+<section class="sys-section">
+<div class="section-heading">
+<span>电池 BMS</span>
+<span class="ros-status-pill ros-offline" id="battery-status">未连接</span>
+<button class="ros-btn" id="battery-power" style="font-size:12px;padding:2px 10px" type="button">蓝牙:开</button>
+<button class="ros-btn" id="battery-refresh" style="font-size:12px;padding:2px 10px" type="button">⟳ 刷新</button>
+</div>
+<p class="config-hint">通过蓝牙读取 BMS 数据。蓝牙连接默认后台常驻,可用「蓝牙」开关手动启动/关闭;打开本页签即可查看。</p>
+<div class="bat-grid" id="battery-metrics"><div class="bat-empty">暂无数据</div></div>
+<div class="section-heading">
+<span>单体电压</span>
+<span id="battery-cell-summary" style="font-size:12px;color:#8fa3b8"></span>
+</div>
+<div class="bat-cells" id="battery-cells"><div class="bat-empty">暂无单体电压</div></div>
+</section>
+</div>
+<!-- 关于页签:主控/Web 服务版本与构建信息(便于区分 vN 部署) -->
+<div aria-labelledby="about-tab" class="control-view" hidden="" id="about-control-view" role="tabpanel">
+<section class="sys-section">
+<div class="section-heading">
+<span>版本信息</span>
+<span class="about-match" hidden="" id="about-build-match"></span>
+<button class="ros-btn" id="about-refresh" style="font-size:12px;padding:2px 10px" type="button">⟳ 刷新</button>
+</div>
+<p class="config-hint">主控程序版本经 WebSocket 命令实时查询(主控离线时仅显示 Web 服务信息);构建时间相同的两个进程属于同一次编译。</p>
+<div class="about-grid">
+<div class="about-card about-card-rl">
+<div class="about-card-head">
+<span class="about-ico">🤖</span>
+<div class="about-card-names">
+<div class="about-card-title">主控程序</div>
+<div class="about-card-sub">rl_real_JXG</div>
+</div>
+<span class="about-pill" id="about-rl-status">--</span>
+</div>
+<div class="about-ver" id="about-rl-version">--</div>
+<div class="about-rows">
+<div class="about-row"><span>🔢 构建号</span><b id="about-rl-build">--</b></div>
+<div class="about-row"><span>🕒 构建时间</span><b id="about-rl-built">--</b></div>
+<div class="about-row"><span>📁 运行目录</span><b id="about-rl-cwd">--</b></div>
+</div>
+</div>
+<div class="about-card about-card-web">
+<div class="about-card-head">
+<span class="about-ico">🌐</span>
+<div class="about-card-names">
+<div class="about-card-title">Web 服务</div>
+<div class="about-card-sub">jxg-web</div>
+</div>
+<span class="about-pill" id="about-web-proc">--</span>
+</div>
+<div class="about-ver" id="about-web-version">--</div>
+<div class="about-rows">
+<div class="about-row"><span>🔢 构建号</span><b id="about-web-build">--</b></div>
+<div class="about-row"><span>🕒 构建时间</span><b id="about-web-built">--</b></div>
+<div class="about-row"><span>📁 运行目录</span><b id="about-web-cwd">--</b></div>
+</div>
+</div>
+<div class="about-card about-card-dev">
+<div class="about-card-head">
+<span class="about-ico">🏷️</span>
+<div class="about-card-names">
+<div class="about-card-title">设备标识</div>
+<div class="about-card-sub">平台设备识别码 (SN)</div>
+</div>
+<span class="about-pill" id="about-dev-status">--</span>
+</div>
+<div class="about-rows">
+<div class="about-row"><span>🆔 设备 SN</span><b><input class="about-input" id="about-dev-sn" maxlength="32" placeholder="如 JXG-1A2B3C4D"/></b></div>
+<div class="about-row"><span>🛰️ 平台地址</span><b><input class="about-input" id="about-dev-host" maxlength="64" placeholder="如 192.168.8.100"/></b></div>
+<div class="about-row"><span>🔌 平台端口</span><b><input class="about-input about-input-sm" id="about-dev-port" maxlength="5" placeholder="9000"/></b></div>
+</div>
+<div class="about-dev-actions">
+<button class="ros-btn" id="about-dev-gen" type="button">生成唯一 SN</button>
+<button class="ros-btn" id="about-dev-save" type="button">保存并重连</button>
+</div>
+<p class="config-hint" id="about-dev-msg">SN 为平台侧设备唯一识别码;修改后平台会按新 SN 识别本设备。</p>
+</div>
+</div>
+</section>
+</div>
+<div aria-labelledby="brain-helmet-tab" class="brain-panel" data-brain-panel="helmet" hidden="" id="brain-helmet-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>作业监护 · 本地目标检测</h2><span id="brain-helmet-status">读取状态…</span></div>
+<div class="camera-toolbar">
+<label>模型配置 <select id="brain-helmet-model"></select></label>
+<button class="lidar-btn" data-helmet-action="start" type="button">启动推理</button>
+<button class="lidar-btn" data-helmet-action="select" type="button">切换并加载</button>
+<button class="lidar-btn" data-helmet-action="restart" type="button">重启当前模型</button>
+<button class="lidar-btn" data-helmet-action="stop" type="button">停止推理</button>
+</div>
+<div class="lidar-actions">
+<label for="brain-helmet-confidence">置信度阈值</label>
+<input aria-label="置信度阈值百分比" id="brain-helmet-confidence" max="99" min="1" step="1" type="range" value="40"/>
+<label><input aria-label="置信度阈值数值" id="brain-helmet-confidence-number" max="99" min="1" step="1" style="width:5em" type="number" value="40"/> %</label>
+<span id="brain-helmet-confidence-status" role="status">默认40%；降低阈值会增加检出和误报，下一帧生效。</span>
+</div>
+<pre class="cam-status-pre" id="brain-helmet-detail">未启动</pre>
+<p id="brain-helmet-source"></p>
+<p>在「相机 → 彩色」选择「检测模式」查看同帧检测框。Hardhat＝安全帽，NO-Hardhat＝疑似未戴安全帽。</p>
+<p>仅辅助人工监护，可能漏检或误检；不替代安全判断，不联动机器人动作。切换模型只重启推理进程。</p>
+<div class="section-heading"><h2>作业交底 · 语音播报</h2><span id="brain-helmet-briefing-status">未播放</span></div>
+<div class="brain-briefing-scenes" id="brain-helmet-briefing-scenes">
+<button class="scene-chip" data-scene="elevator" type="button"><span class="chip-order"></span>电梯</button>
+<button class="scene-chip" data-scene="forklift" type="button"><span class="chip-order"></span>叉车</button>
+<button class="scene-chip" data-scene="lifting" type="button"><span class="chip-order"></span>吊装</button>
+<button class="scene-chip" data-scene="warehouse" type="button"><span class="chip-order"></span>仓库</button>
+<button class="scene-chip" data-scene="height" type="button"><span class="chip-order"></span>高处</button>
+</div>
+<div class="lidar-actions">
+<button class="behavior-pill is-brief" id="brain-helmet-briefing-play" type="button">▶ 播放交底</button>
+<button class="behavior-pill is-stopbrief" id="brain-helmet-briefing-stop" type="button">■ 停止播报</button>
+<span id="brain-helmet-briefing-hint">可多选，按点选顺序连播；从板端喇叭（A311）出声</span>
+</div>
+</section>
+</div><div aria-labelledby="brain-mission-tab" class="brain-panel" data-brain-panel="mission" hidden="" id="brain-mission-control-view" role="tabpanel">
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>任务状态</h2>
+<span class="cam-state" id="brain-mission-conn-state">未连接 ROS</span>
+</div>
+<p class="cam-meta" id="brain-mission-loaded">未加载任务</p>
+<label class="toggle-label"><input aria-describedby="brain-mission-mode-info" disabled="" id="brain-mission-auto-mode" type="checkbox"/><span>全自动（不勾选为半自动）</span></label>
+<p class="cam-meta" id="brain-mission-mode-info" role="status">半自动：危险步骤前逐步确认。仅本次手动执行生效，安全检查不变。</p>
+<div class="mission-exec-actions">
+<button class="lidar-btn mission-big-btn" id="brain-mission-btn-send" type="button">下发执行</button>
+<button class="lidar-btn maps-del mission-big-btn" id="brain-mission-btn-abort" title="立即停速并 getdown 回趴下" type="button">停止（急停）</button>
+</div>
+<div class="brain-mission-gate" hidden="" id="brain-mission-gate">
+<p class="mission-state-big is-warn" id="brain-mission-gate-msg"></p>
+<div class="mission-exec-actions">
+<button class="lidar-btn mission-big-btn" id="brain-mission-btn-continue" type="button">继续</button>
+<button class="lidar-btn maps-del mission-big-btn" id="brain-mission-btn-giveup" type="button">放弃</button>
+</div>
+</div>
+<div class="mission-state-big" hidden="" id="brain-mission-phase">—</div>
+<div class="mission-state-big" hidden="" id="brain-mission-progress">尚未执行</div>
+<p class="cam-meta" id="brain-mission-result"></p>
+</section>
+<details class="cartesian-section brain-goto-tuning-panel" id="brain-goto-tuning-panel">
+<summary>点到点控制参数（热调参）</summary>
+<p class="cam-meta">仅影响自动化 goto / goto_pose：线速度 P、角速度 PD（Ki=0）。运行中修改会立即影响当前到点动作。</p>
+<p class="cam-meta">增大死区可能提前完成步骤；航向容差仅用于 goto_pose。限速设为 0 不是急停，请使用上方独立急停按钮。</p>
+<p class="cam-meta">点击「保存全部参数」后重启 dog_node 自动加载；未保存修改重启后丢失，没有保存文件时使用内置默认值。范围是软件边界，不代表所有组合都经过实机标定。</p>
+<p class="goto-tuning-status cam-meta" role="status">未连接 ROS</p>
+<p class="goto-tuning-warning cam-meta" role="alert"></p>
+<div class="goto-tuning-fields"></div>
+<div class="lidar-tools"><button class="lidar-btn goto-tuning-save" disabled="" type="button">保存全部参数</button></div>
+<p class="goto-tuning-save-status cam-meta" role="status">保存状态未同步</p>
+</details>
+</div><div aria-labelledby="brain-mission-mgr-tab" class="brain-panel" data-brain-panel="mission-mgr" hidden="" id="brain-mission-mgr-control-view" role="tabpanel"><section aria-label="下一次定时任务" class="brain-mission-countdown is-unsynced" id="brain-mission-countdown">
+<h2>每日定时 · 北京时间</h2>
+<p id="brain-mission-countdown-names">定时状态不可确认</p>
+<p id="brain-mission-countdown-time">等待后台同步（北京时间）</p>
+<p id="brain-mission-countdown-text" role="status">状态未同步</p>
+</section>
+<div id="brain-mission-mgr-list-view">
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>任务列表</h2>
+<span class="cam-meta" id="brain-mission-saved-count">0 个</span>
+</div>
+<ul class="brain-maps-list" id="brain-mission-saved-list"><li class="maps-empty">还没有任务。</li></ul>
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-mission-btn-new" type="button">+ 新增任务</button>
+<button class="lidar-btn" id="brain-mission-btn-load" type="button">加载到执行页</button>
+<button class="lidar-btn" id="brain-mission-btn-export" type="button">导出文件</button>
+<button class="lidar-btn" id="brain-mission-btn-import" type="button">导入文件</button>
+<input accept="application/json,.json" hidden="" id="brain-mission-file-input" type="file"/>
+</div>
+<p class="cam-meta" id="brain-mission-selected">当前选中：无</p>
+</section>
+</div>
+<!-- 子页面:原来的任务组织和编排处 -->
+<div hidden="" id="brain-mission-editor-view">
+<section class="cartesian-section">
+<div class="section-heading">
+<h2 id="brain-mission-editor-title">编排任务</h2>
+<span class="cam-meta" id="brain-mission-step-count">0 步</span>
+</div>
+<div class="config-row">
+<label for="brain-mission-name">任务名</label>
+<input class="brain-ros-url-input" id="brain-mission-name" maxlength="32" spellcheck="false" type="text"/>
+</div>
+<div class="config-row">
+<label for="brain-mission-confirm">确认方式</label>
+<select class="brain-ros-url-input" id="brain-mission-confirm">
+<option selected="" value="each">逐步确认（危险步骤前暂停）</option>
+<option value="none">一次授权（全程不暂停）</option>
+</select>
+</div>
+<div class="config-row">
+<label><input id="brain-mission-schedule-enable" type="checkbox"/> 开启每日定时发布</label>
+</div>
+<div class="mission-time-list" id="brain-mission-schedule-times"></div>
+<button class="lidar-btn" disabled="" id="brain-mission-schedule-add" type="button">+ 增加时间</button>
+<p class="cam-meta" id="brain-mission-schedule-hint">默认单次，手动下发。每日定时使用北京时间；保存后生效。</p>
+</section>
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>点云地图</h2>
+<span class="cam-meta" id="brain-mission-map-state">未关联地图</span>
+</div>
+<div class="lidar-tools">
+<select class="brain-ros-url-input" id="brain-mission-map-select" style="flex:1 1 auto; min-width:0"></select>
+<button class="lidar-btn" id="brain-mission-map-reload" type="button">刷新列表</button>
+</div>
+<div class="cam-stage" style="margin-top:8px">
+<canvas class="lidar-canvas" id="brain-mission-map-canvas"></canvas>
+<div class="brain-cam-placeholder" id="brain-mission-map-placeholder">点云仅供参考 → 单击世界 z=0 平面添加「到点」航点<br/>左键拖动旋转 · 滚轮缩放</div>
+</div>
+<p class="cam-meta" id="brain-mission-map-hint">坐标以启动位置为原点、启动朝向为 +X；地图选点自动转换。旧世界坐标任务须转换或重建。</p>
+</section>
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>步骤</h2>
+<span class="cam-meta">点类型加到末尾，参数就地改</span>
+</div>
+<ul class="brain-maps-list" id="brain-mission-step-list"><li class="maps-empty">还没有步骤。</li></ul>
+<div class="lidar-tools" id="brain-mission-palette">
+<button class="lidar-btn" data-add="check_stand" type="button">+ 站立自检</button>
+<button class="lidar-btn" data-add="getup" type="button">+ 起立</button>
+<button class="lidar-btn" data-add="locomotion" type="button">+ 进入 RL</button>
+<button class="lidar-btn" data-add="move" type="button">+ 移动</button>
+<button class="lidar-btn" data-add="goto" type="button">+ 到点（仅位置）</button>
+<button class="lidar-btn" data-add="goto_pose" type="button">+ 带航向到点</button>
+<button class="lidar-btn" data-add="wait" type="button">+ 等待</button>
+<button class="lidar-btn" data-add="getdown" type="button">+ 趴下</button>
+</div>
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-mission-btn-template" type="button">套用模板（自检→起立→进RL→移动→趴下）</button>
+<button class="lidar-btn maps-del" id="brain-mission-btn-clear" type="button">清空</button>
+</div>
+<p class="cam-meta" id="brain-mission-lint"></p>
+</section>
+<section class="cartesian-section">
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-mission-btn-save" type="button">保存</button>
+<button class="lidar-btn maps-del" id="brain-mission-btn-cancel" type="button">取消</button>
+</div>
+</section>
+</div>
+</div><div aria-labelledby="brain-avoidance-tab" class="brain-panel" data-brain-panel="avoidance" hidden="" id="brain-avoidance-control-view" role="tabpanel">
+<section class="cartesian-section avoidance-panel"><h2>避障参数</h2><p class="avoidance-lock">任务通道避障固定开启 · 保存后下次启动生效</p><p class="cam-meta avoidance-runtime" role="status">运行状态未同步</p><p class="avoidance-saved" hidden=""></p><p class="avoidance-calibration" hidden=""></p><div class="avoidance-fields"></div><div class="lidar-tools avoidance-actions"><button class="lidar-btn avoidance-save" disabled="" type="button">保存参数</button><button class="lidar-btn avoidance-revert" disabled="" type="button">撤销</button><button class="lidar-btn avoidance-defaults" disabled="" type="button">默认草稿</button><button class="lidar-btn avoidance-refresh" type="button">重新读取</button></div><p class="cam-meta avoidance-status" role="status">尚未读取保存配置</p><p class="cam-meta avoidance-error" role="alert"></p></section>
+</div><div aria-labelledby="brain-maps-tab" class="brain-panel" data-brain-panel="maps" hidden="" id="brain-maps-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>地图管理</h2><span id="brain-maps-tab-state">中央视图</span></div>
+<p class="debug-msg">本页签会自动把中央视图切到「地图管理」：可刷新列表、加载/删除 PCD、上传到平台。离开页签后恢复到之前的视图。</p>
+</section>
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>本机地图</h2>
+<span class="cam-meta" id="brain-maps-count">0 个文件</span>
+</div>
+<ul class="brain-maps-list" id="brain-maps-list"><li class="maps-empty">正在读取…</li></ul>
+</section>
+</div><div aria-labelledby="brain-slam-tab" class="brain-panel" data-brain-panel="slam" hidden="" id="brain-slam-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>SLAM · Point-LIO</h2><span class="debug-badge" id="brain-slam-badge">查询中…</span></div>
+<p class="debug-msg" id="brain-slam-msg">中央视图固定为点云：位姿 HUD、开始/结束录制按钮都在画布工具栏。本页只做状态与启停。</p>
+<div class="debug-actions">
+<label class="lidar-size-ctl"><input id="brain-slam-mapping" type="checkbox"/> 保存 5cm 几何地图</label>
+<label class="lidar-size-ctl"><input id="brain-slam-reconstruction" type="checkbox"/> 彩色重建</label>
+<button class="debug-start-btn" disabled="" id="brain-slam-start" type="button">▶ 启动 SLAM</button>
+<button class="debug-stop-btn" disabled="" id="brain-slam-stop" type="button">■ 停止</button>
+<button class="lidar-btn" disabled="" id="brain-slam-restart" type="button">↻ 重启</button>
+</div>
+<div class="slam-grid">
+<div><span>模式</span><b id="brain-slam-mode">—</b></div>
+<div><span>进程</span><b id="brain-slam-pid">—</b></div>
+<div><span>启动时间</span><b id="brain-slam-started">—</b></div>
+<div><span>日志</span><b id="brain-slam-logsize">—</b></div>
+</div>
+<p class="debug-msg" id="brain-slam-error" hidden=""></p>
+<div class="slam-pose is-stale" id="brain-slam-pose">
+<span>导航位姿</span>
+<b>X <em id="brain-slam-pose-x">-</em></b>
+<b>Y <em id="brain-slam-pose-y">-</em></b>
+<b>Z <em id="brain-slam-pose-z">-</em></b>
+<b>YAW <em id="brain-slam-pose-yaw">-</em></b>
+<b id="brain-slam-pose-hz">—</b>
+</div>
+<p class="debug-msg" id="brain-slam-rec">录制状态读取中…</p>
+<div class="debug-actions">
+<button class="lidar-btn" id="brain-slam-open-maps" type="button">地图管理 ›</button>
+<span class="debug-msg">建图模式下停止需要导出 PCD，最长等待 180s。</span>
+</div>
+</section>
+</div><div aria-labelledby="brain-dog-tab" class="brain-panel" data-brain-panel="dog" hidden="" id="brain-dog-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>dog_node · 网页驱动</h2><span class="debug-badge" id="brain-dog-badge">查询中…</span></div>
+<p class="debug-msg" id="brain-dog-msg">本页签保持当前中央视图；启动或下发任务前请确认狗周围安全。</p>
+<div class="slam-grid">
+<div><span>模式</span><b>网页任务</b></div>
+<div><span>进程</span><b id="brain-dog-pid">—</b></div>
+<div><span>启动时间</span><b id="brain-dog-started">—</b></div>
+<div><span>日志</span><b id="brain-dog-logsize">—</b></div>
+</div>
+<p class="debug-msg" id="brain-dog-error" hidden=""></p>
+<div class="slam-pose is-stale" id="brain-dog-pre">
+<span>前置条件</span>
+<b>ROS <em id="brain-dog-ros">—</em></b>
+<b>位姿 <em id="brain-dog-pose">—</em></b>
+<b>安全 <em id="brain-dog-safety">—</em></b>
+</div>
+<div class="slam-grid">
+<div><span>任务</span><b id="brain-dog-mission-name">—</b></div>
+<div><span>阶段</span><b id="brain-dog-mission-phase">—</b></div>
+<div><span>步骤</span><b id="brain-dog-mission-step">—</b></div>
+<div><span>已用</span><b id="brain-dog-mission-elapsed">—</b></div>
+</div>
+<p class="debug-msg" id="brain-dog-prompt" hidden=""></p>
+<div class="debug-actions">
+<button class="debug-start-btn" disabled="" id="brain-dog-start" type="button">▶ 启动 dog_node</button>
+<button class="debug-stop-btn" disabled="" id="brain-dog-stop" type="button">■ 停止</button>
+<button class="lidar-btn" disabled="" id="brain-dog-restart" type="button">↻ 重启</button>
+<button class="lidar-btn dog-estop" id="brain-dog-estop" type="button">⛔ 急停</button>
+<button class="lidar-btn" id="brain-dog-open-mission" type="button">任务状态 ›</button>
+</div>
+<pre class="debug-terminal" id="brain-dog-log">等待 dog_node 日志…</pre>
+</section>
+</div><div aria-labelledby="brain-voice-tab" class="brain-panel" data-brain-panel="voice" hidden="" id="brain-voice-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>语音生成</h2><span class="cam-meta" id="brain-voice-hint">填写名称与内容后保存，自动生成语音</span></div>
+<p class="debug-msg">语音在板端离线合成（edge-tts），生成完成后可播放到板端喇叭（A311）。修改内容会退回「待生成」，需重新生成。</p>
+<div class="voice-form">
+<label class="voice-field">语音名称
+<input id="brain-voice-name" maxlength="60" placeholder="例如：班前安全提示" type="text"/>
+</label>
+<label class="voice-field">语音内容
+<textarea id="brain-voice-text" maxlength="5000" placeholder="输入要合成的内容…" rows="4"></textarea>
+</label>
+<div class="debug-actions">
+<button class="lidar-btn" id="brain-voice-save" type="button">保存</button>
+<button class="lidar-btn" id="brain-voice-cancel" hidden type="button">取消编辑</button>
+<button class="lidar-btn" id="brain-voice-stop" type="button">■ 停止播放</button>
+</div>
+</div>
+</section>
+<section class="cartesian-section">
+<div class="section-heading"><h2>语音列表</h2><span class="cam-meta" id="brain-voice-count">0 条</span></div>
+<ul class="voice-list" id="brain-voice-list"><li class="maps-empty">正在读取…</li></ul>
+</section>
+</div><div aria-labelledby="brain-peripherals-tab" class="brain-panel" data-brain-panel="peripherals" hidden="" id="brain-peripherals-control-view" role="tabpanel">
+<section class="camera-section">
+<div class="section-heading"><h2>外设状态</h2><span class="cam-meta" id="brain-peripherals-updated">—</span></div>
+<p class="debug-msg">扬声器/麦克风为 A311 USB 音频；雷达取点云帧流与 end1 网口载波；摄像头为板端采集缓冲（彩色 + 两路红外）。页面可见时每 2 秒刷新。</p>
+</section>
+<section class="cartesian-section">
+<div class="section-heading"><h2>外设</h2></div>
+<div class="peripheral-grid" id="brain-peripherals-grid"><article class="peripheral-card"><span class="peripheral-name">正在读取…</span></article></div>
+</section>
+<section class="cartesian-section">
+<div class="section-heading"><h2>摄像头</h2></div>
+<div class="peripheral-grid" id="brain-peripherals-cameras"><article class="peripheral-card"><span class="peripheral-name">正在读取…</span></article></div>
+</section>
+</div><div aria-labelledby="brain-debug-tab" class="brain-panel" data-brain-panel="debug" hidden="" id="brain-debug-control-view" role="tabpanel">
+<section class="camera-toolbar debug-toolbar">
+<div class="lidar-tools">
+<button class="lidar-btn" id="brain-debug-btn-refresh" type="button">刷新状态</button>
+</div>
+<span class="cam-state">按钮经 webserver 起板上脚本(日志 ~/logs/);谁连上这个页面谁就能点</span>
+</section>
+<div aria-label="调试对象" class="debug-subtabs" role="tablist">
+<button aria-selected="true" class="debug-subtab is-active" data-debug-tab="ros" role="tab" type="button">ROS 通信 · 独立服务</button>
+<button aria-selected="false" class="debug-subtab" data-debug-tab="slam" role="tab" type="button">SLAM · Point-LIO 导航</button>
+<button aria-selected="false" class="debug-subtab" data-debug-tab="dog" role="tab" type="button">dog_node · 网页驱动</button>
+</div>
+<section class="camera-data debug-cards">
+<div class="cam-card debug-card" data-debug-pane="ros">
+<div class="section-heading"><h2>ROS 通信 · 独立服务</h2><span class="debug-badge" id="brain-debug-state-ros">查询中…</span></div>
+<p class="debug-msg" id="brain-debug-msg-ros">由左侧「启动 ROS / 关闭 ROS」管理；单独停止 SLAM 不会断开通信。</p>
+<pre class="debug-terminal" id="brain-debug-log-ros">启动 ROS 只运行 rosbridge + rosapi，不启动雷达或 dog_node。</pre>
+</div>
+<div class="cam-card debug-card" data-debug-pane="slam" hidden="">
+<div class="section-heading">
+<h2>SLAM · Point-LIO 导航</h2>
+<span class="debug-badge" id="brain-debug-state-slam">查询中…</span>
+</div>
+<div class="debug-actions">
+<label class="lidar-size-ctl"><input id="brain-debug-reconstruction" type="checkbox"/> 启动三维重建</label>
+<button class="debug-start-btn" id="brain-debug-start-slam" type="button">▶ 启动 SLAM</button>
+<button class="debug-stop-btn" disabled="" id="brain-debug-stop-slam" type="button">■ 停止</button>
+<span class="debug-msg" id="brain-debug-msg-slam"></span>
+</div>
+<pre class="debug-terminal" id="brain-debug-log-slam">雷达驱动开机常驻；本开关只启停 SLAM，停止 SLAM 或关闭 ROS 不会关闭驱动。默认只导航。SLAM 点云请在雷达页手动开始录制、结束录制并保存；仅保存所选时间窗口的5cm几何点云。三维彩色重建独立选择。</pre>
+</div>
+<div class="cam-card debug-card" data-debug-pane="dog" hidden="">
+<div class="section-heading">
+<h2>dog_node · 网页驱动</h2>
+<span class="debug-badge" id="brain-debug-state-dog">查询中…</span>
+</div>
+<div class="debug-actions">
+<button class="debug-start-btn is-warn" id="brain-debug-start-dog" type="button">▶ 启动 dog_node</button>
+<button class="debug-stop-btn" disabled="" id="brain-debug-stop-dog" type="button">■ 停止</button>
+<span class="debug-msg" id="brain-debug-msg-dog"></span>
+</div>
+<pre class="debug-terminal" id="brain-debug-log-dog">dog_node 起来后等网页「任务状态」页下发任务;任务过预检会让狗站起 —— 点之前先确认狗周围安全。</pre>
+</div>
+</section>
+</div><div aria-labelledby="brain-rosdebug-tab" class="brain-panel" data-brain-panel="rosdebug" hidden="" id="brain-rosdebug-control-view" role="tabpanel">
+<!-- ① 接收区(顶部全宽) -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>接收区</h2>
+<output class="brain-imu-status" id="brain-ros-debug-rx-count" title="累计收到条数">0 条</output>
+</div>
+<div class="ros-debug-io-row">
+<div class="ros-debug-stack">
+<div class="ros-debug-dd">
+<input aria-label="接收话题名" autocomplete="off" class="brain-ros-url-input" id="brain-ros-debug-rx-topic" placeholder="/topic_name" spellcheck="false" type="text"/>
+<button aria-label="清空话题名" class="ros-dd-clear" id="brain-ros-debug-rx-topic-clear" title="清空话题名" type="button">×</button>
+<div class="ros-debug-dd-panel" hidden="" id="brain-ros-debug-rx-dd"></div>
+</div>
+<div class="ros-debug-dd">
+<input aria-label="接收消息类型" autocomplete="off" class="brain-ros-url-input" id="brain-ros-debug-rx-type" placeholder="std_msgs/msg/String" spellcheck="false" type="text"/>
+<button aria-label="清空消息类型" class="ros-dd-clear" id="brain-ros-debug-rx-type-clear" title="清空消息类型" type="button">×</button>
+</div>
+</div>
+<div class="ros-debug-btn-grid">
+<button class="curves-tool-btn" id="brain-ros-debug-topics-refresh" title="重新获取 rosbridge 上的话题列表" type="button">刷新</button>
+<button class="ros-btn" id="brain-ros-debug-rx-toggle" type="button">订阅</button>
+<label class="curves-tool-checkbox" title="暂停后仍计数,但不显示新消息">
+<input id="brain-ros-debug-rx-pause" type="checkbox"/><span>暂停</span>
+</label>
+<button class="curves-tool-btn" id="brain-ros-debug-rx-clear" type="button">清空</button>
+</div>
+</div>
+<p class="config-hint" id="brain-ros-debug-hint">连接 ROS 后,点击「刷新」获取话题,或在话题输入框下拉中直接选择。</p>
+<div aria-live="polite" class="ros-debug-log" id="brain-ros-debug-rx-log"></div>
+</section>
+<!-- ② 发送区(全宽) -->
+<section class="cartesian-section">
+<div class="section-heading">
+<h2>发送区</h2>
+<output class="brain-imu-status" id="brain-ros-debug-tx-status" title="发送状态">未发布</output>
+</div>
+<div class="ros-debug-io-row">
+<div class="ros-debug-stack">
+<div class="ros-debug-dd">
+<input aria-label="发送话题名" autocomplete="off" class="brain-ros-url-input" id="brain-ros-debug-tx-topic" placeholder="/topic_name" spellcheck="false" type="text"/>
+<button aria-label="清空话题名" class="ros-dd-clear" id="brain-ros-debug-tx-topic-clear" title="清空话题名" type="button">×</button>
+<div class="ros-debug-dd-panel" hidden="" id="brain-ros-debug-tx-dd"></div>
+</div>
+<div class="ros-debug-dd">
+<input aria-label="发送消息类型" autocomplete="off" class="brain-ros-url-input" id="brain-ros-debug-tx-type" placeholder="std_msgs/msg/String" spellcheck="false" type="text"/>
+<button aria-label="清空消息类型" class="ros-dd-clear" id="brain-ros-debug-tx-type-clear" title="清空消息类型" type="button">×</button>
+</div>
+</div>
+<div class="ros-debug-btn-grid ros-debug-btn-grid--col">
+<button class="ros-btn" id="brain-ros-debug-tx-send" type="button">发布一次</button>
+<button class="ros-btn" id="brain-ros-debug-tx-stop" type="button">停止发布</button>
+</div>
+</div>
+<textarea aria-label="发送消息 JSON" class="ros-debug-payload" id="brain-ros-debug-tx-payload" placeholder='{"data": "hello"}  — 消息体 JSON 对象,类型需与话题匹配' rows="4" spellcheck="false"></textarea>
+</section>
+</div><div class="brain-panel" data-brain-panel="telemetry" hidden="" id="brain-telemetry-control-view"><div class="brain-wave-tools"><button class="lidar-btn" id="brain-sensor-wave-pause" type="button">暂停波形</button><button class="lidar-btn" id="brain-sensor-wave-clear" type="button">清空波形</button></div><section class="cartesian-section sensor-dashboard" data-sensor="lidar"><h2>雷达 IMU 与姿态</h2><p class="sensor-status" id="brain-lidar-telemetry-status" role="status">等待遥测数据</p><section class="camera-data">
+<div class="cam-card">
+<div class="section-heading"><h2>雷达内置 IMU · BMI088</h2><span class="cam-card-topic">/livox/imu · 200Hz</span></div>
+<div class="cam-datagrid">
+<span class="cam-dim-label">加速度 m/s²</span>
+<span class="cam-dim">X <b id="brain-lidar-acc-x">-</b></span>
+<span class="cam-dim">Y <b id="brain-lidar-acc-y">-</b></span>
+<span class="cam-dim">Z <b id="brain-lidar-acc-z">-</b></span>
+<span class="cam-dim-label">角速度 rad/s</span>
+<span class="cam-dim">X <b id="brain-lidar-gyr-x">-</b></span>
+<span class="cam-dim">Y <b id="brain-lidar-gyr-y">-</b></span>
+<span class="cam-dim">Z <b id="brain-lidar-gyr-z">-</b></span>
+<span class="cam-dim-label">角速度 °/s</span>
+<span class="cam-dim">X <b id="brain-lidar-gyr-x-d">-</b></span>
+<span class="cam-dim">Y <b id="brain-lidar-gyr-y-d">-</b></span>
+<span class="cam-dim">Z <b id="brain-lidar-gyr-z-d">-</b></span>
+</div>
+</div>
+<div class="cam-card lidar-atti-card">
+<div class="section-heading"><h2>姿态(重力估计)</h2></div>
+<canvas class="brain-lidar-atti" height="132" id="brain-lidar-atti" width="132"></canvas>
+</div>
+</section></section><section class="cartesian-section sensor-dashboard" data-sensor="camera"><h2>相机 IMU 与 VIO</h2><p class="sensor-status" id="brain-camera-telemetry-status" role="status">等待遥测数据</p><section class="camera-data">
+<div class="cam-card camera-capture-card"><div class="section-heading"><h2>相机采集状态</h2><span class="cam-card-topic">/api/camera/state</span></div>
+<dl class="camera-stream-meta"><div><dt>采集状态</dt><dd id="brain-cam-capture-state">等待状态</dd></div><div><dt>图像可用</dt><dd id="brain-cam-capture-available">—</dd></div><div><dt>图像帧龄</dt><dd id="brain-cam-capture-age">—</dd></div><div><dt>分辨率</dt><dd id="brain-cam-capture-size">—</dd></div><div><dt>帧号</dt><dd id="brain-cam-capture-frame">—</dd></div></dl>
+<p class="sensor-status" id="brain-cam-capture-error" role="status">等待相机采集状态</p></div>
+<div class="cam-card"><div class="section-heading"><h2>相机 IMU</h2><span class="cam-card-topic">/camera/camera/imu</span></div><dl class="camera-stream-meta"><div><dt>接收频率</dt><dd id="brain-cam-imu-hz">—</dd></div><div><dt>接收帧龄</dt><dd id="brain-cam-imu-age">—</dd></div><div><dt>坐标系</dt><dd id="brain-cam-imu-frame">—</dd></div></dl><div class="cam-datagrid"><span class="cam-dim-label">加速度 m/s²</span><span class="cam-dim">X <b id="brain-cam-acc-x">—</b></span><span class="cam-dim">Y <b id="brain-cam-acc-y">—</b></span><span class="cam-dim">Z <b id="brain-cam-acc-z">—</b></span></div><div class="cam-datagrid"><span class="cam-dim-label">角速度 rad/s</span><span class="cam-dim">X <b id="brain-cam-gyr-x">—</b></span><span class="cam-dim">Y <b id="brain-cam-gyr-y">—</b></span><span class="cam-dim">Z <b id="brain-cam-gyr-z">—</b></span></div><div class="cam-datagrid"><span class="cam-dim-label">角速度 °/s</span><span class="cam-dim">X <b id="brain-cam-gyr-x-d">—</b></span><span class="cam-dim">Y <b id="brain-cam-gyr-y-d">—</b></span><span class="cam-dim">Z <b id="brain-cam-gyr-z-d">—</b></span></div></div><div class="cam-card"><div class="section-heading"><h2>IMU 姿态</h2><span class="cam-card-topic">orientation</span></div><p class="sensor-status" id="brain-cam-imu-attitude-note">等待有效姿态</p><div class="cam-datagrid camera-quaternion-grid"><span class="cam-dim-label">四元数（归一化）</span><span class="cam-dim">W <b id="brain-cam-imu-q-w">—</b></span><span class="cam-dim">X <b id="brain-cam-imu-q-x">—</b></span><span class="cam-dim">Y <b id="brain-cam-imu-q-y">—</b></span><span class="cam-dim">Z <b id="brain-cam-imu-q-z">—</b></span></div><div class="cam-datagrid"><span class="cam-dim-label">RPY ° · Roll / Pitch / Yaw</span><span class="cam-dim">Roll <b id="brain-cam-imu-rpy-x">—</b></span><span class="cam-dim">Pitch <b id="brain-cam-imu-rpy-y">—</b></span><span class="cam-dim">Yaw <b id="brain-cam-imu-rpy-z">—</b></span></div></div><div class="cam-card"><div class="section-heading"><h2>vSLAM 位姿</h2><span class="cam-card-topic">/camera/camera/vio_100hz</span></div><dl class="camera-stream-meta"><div><dt>接收频率</dt><dd id="brain-cam-vio-hz">—</dd></div><div><dt>接收帧龄</dt><dd id="brain-cam-vio-age">—</dd></div><div><dt>坐标系</dt><dd id="brain-cam-vio-frame">—</dd></div></dl><div class="cam-datagrid"><span class="cam-dim-label">位置 m</span><span class="cam-dim">X <b id="brain-cam-vio-x">—</b></span><span class="cam-dim">Y <b id="brain-cam-vio-y">—</b></span><span class="cam-dim">Z <b id="brain-cam-vio-z">—</b></span></div><div class="cam-datagrid camera-quaternion-grid"><span class="cam-dim-label">四元数（归一化）</span><span class="cam-dim">W <b id="brain-cam-vio-q-w">—</b></span><span class="cam-dim">X <b id="brain-cam-vio-q-x">—</b></span><span class="cam-dim">Y <b id="brain-cam-vio-q-y">—</b></span><span class="cam-dim">Z <b id="brain-cam-vio-q-z">—</b></span></div><div class="cam-datagrid"><span class="cam-dim-label">RPY ° · Roll / Pitch / Yaw</span><span class="cam-dim">Roll <b id="brain-cam-vio-rpy-x">—</b></span><span class="cam-dim">Pitch <b id="brain-cam-vio-rpy-y">—</b></span><span class="cam-dim">Yaw <b id="brain-cam-vio-rpy-z">—</b></span></div><span id="brain-cam-vio-q" hidden>—</span><p class="sensor-status" id="brain-cam-vio-attitude-note">等待有效姿态</p></div><div class="cam-card"><div class="section-heading"><h2>VIO 状态</h2><span class="cam-card-topic">/camera/camera/vio_status</span></div><dl class="camera-stream-meta"><div><dt>接收频率</dt><dd id="brain-cam-status-hz">—</dd></div><div><dt>接收帧龄</dt><dd id="brain-cam-status-age">—</dd></div></dl><pre class="cam-status-pre" id="brain-cam-vio-status-text">—</pre></div></section></section><section class="cartesian-section sensor-wave-section"><h2>雷达与相机波形</h2><div id="brain-sensor-curves-list"></div></section></div></aside>
+</main>
+<script src="./vendor/xterm/xterm.js?v=530"></script>
+<script src="./vendor/xterm/fit-addon.js?v=080"></script>
+<script src="./js/main.js?v=20261127directions" type="module"></script>
+<script>
+      // 移动版布局:① 顶栏(品牌/ROS 状态)与 ② 场景工具栏(ws 地址/连接/
+      // 仿真开关)整体下移,并入控制区 —— 非仿真页签画布隐藏后,状态与连接控件
+      // 仍可见可控。③ 3D 画布及遮罩从顶部 .viewport 搬入「仿真」页签的舞台
+      // #sim-stage;仿真专属功能按钮(位置源/4 个视角/注释/重心)从顶部
+      // 场景工具条搬入页签内工具条 #sim-toolbar(通知/连接等常驻控件保留在
+      // 顶部工具条);注释层 .annotation-layer 由 scene.js 挂到 canvas 父节点(#sim-stage)。
+      // ④ 真机 ROS 命令区搬入独立的「ROS 指令」页签。
+      // 仅移动版搬 DOM(桌面 index.html 保持浮层);insertBefore/appendChild
+      // 保留全部事件监听器。同步立即执行(渲染前,且早于 defer 的模块脚本)。
+      (function () {
+        var panel = document.getElementById('control-panel');
+        if (!panel) return;
+        var topbar = document.querySelector('.topbar');
+        if (topbar && topbar.parentElement !== panel) panel.insertBefore(topbar, panel.firstChild);
+        var tools = document.querySelector('.scene-tools');
+        var tabs = panel.querySelector('.control-tabs-wrap');
+        if (tools && tabs && tools.parentElement !== panel) panel.insertBefore(tools, tabs);
+        // ROS 连接栏整行:把地址框与连接按钮包成不可拆分的行容器,
+        // 使其独占工具条首行,其余控件自然换行到下一行(配合 .ros-bar-row 样式)
+        if (tools) {
+          var urlDd = tools.querySelector('.ros-url-dd');
+          var connBtn = document.getElementById('ros-connect-btn');
+          if (urlDd && connBtn && urlDd.parentElement === connBtn.parentElement) {
+            var barRow = document.createElement('div');
+            barRow.className = 'ros-bar-row';
+            urlDd.parentElement.insertBefore(barRow, urlDd);
+            barRow.appendChild(urlDd);
+            barRow.appendChild(connBtn);
+          }
+        }
+        // Unified viewport retains its single simulation canvas.
+        // ④ 真机 ROS 命令区(站立/趴下/置零/作业交底等)从移动控制页搬入
+        // 独立的「ROS 指令」页签(移动控制页只保留速度读数与摇杆)
+        var rosView = document.getElementById('ros-control-view');
+        var rosSection = document.querySelector('.ros-movement-section');
+        if (rosView && rosSection && rosSection.parentElement !== rosView) rosView.appendChild(rosSection);
+      })();
+    </script>
+<script>
+      // 移动版页签增强:
+      // 1) 可靠点击 —— 页签栏是横向滚动容器,手指落下后 1~2px 微移就可能被
+      //    浏览器判为滚动手势而吞掉 click(表现为"点了没反应/有时候不切换")。
+      //    pointerup 时起止在同一按钮、位移 <10px、时长 <600ms 则主动补一次 click
+      //    (浏览器若同时也派发原生 click 会重复执行,setControlTab 幂等,无害)。
+      // 2) 切换后把 active 页签横向滚到可视区中央(block:'nearest' 不干扰面板纵向滚动)。
+      window.addEventListener('DOMContentLoaded', () => {
+        const bar = document.querySelector('.control-tabs');
+        if (!bar) return;
+        let downBtn = null, sx = 0, sy = 0, st = 0;
+        bar.addEventListener('pointerdown', (e) => {
+          const b = e.target.closest && e.target.closest('[data-control-tab]');
+          downBtn = b || null;
+          if (b) { sx = e.clientX; sy = e.clientY; st = Date.now(); }
+        });
+        bar.addEventListener('pointercancel', () => { downBtn = null; });
+        bar.addEventListener('pointerup', (e) => {
+          const b = downBtn;
+          downBtn = null;
+          if (!b) return;
+          const over = e.target.closest && e.target.closest('[data-control-tab]');
+          const dx = Math.abs(e.clientX - sx), dy = Math.abs(e.clientY - sy);
+          if (over === b && dx < 10 && dy < 10 && Date.now() - st < 600) b.click();
+        });
+        document.querySelectorAll('[data-control-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            try { btn.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } catch { /* 老浏览器忽略 */ }
+          });
+        });
+      });
+    </script>
+<script>
+      // PWA Service Worker 注册
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          // 新 SW 接管时自动刷新一次:首次安装不刷,升级接管才刷,防止旧 SW 页面滞留旧资源
+          var swHadController = !!navigator.serviceWorker.controller;
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            if (!swHadController) { swHadController = true; return; }
+            location.reload();
+          });
+          navigator.serviceWorker.register('./service-worker.js').catch(function (e) {
+            console.warn('[SW] 注册失败:', e);
+          });
+        });
+      }
+    </script>
+</body>
+</html>

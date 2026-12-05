@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "task_id": "quadruped_inspection_example",
+  "platform": "quadruped",
+  "steps": [
+    {"action": "check_stand", "timeout_sec": 5},
+    {"action": "set_posture", "posture": "standing"},
+    {"action": "set_posture", "posture": "locomotion"},
+    {"action": "drive_to", "x": 1.0, "y": 0.0, "frame_id": "startup_navigation", "timeout_sec": 30},
+    {"action": "detect_region", "region_id": 20},
+    {"action": "set_posture", "posture": "resting"}
+  ]
+}
