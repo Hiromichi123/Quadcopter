@@ -1,0 +1,15 @@
+# Identify the region being observed. The identifier does not crop the image.
+uint16 region_id
+---
+uint8 OK=0
+uint8 NO_IMAGE=1
+uint8 INFERENCE_FAILED=2
+
+uint8 error_code
+string message
+uint16 region_id
+builtin_interfaces/Time image_stamp
+messages/RegionDetection[] detections
+---
+uint32 processed_candidates
+uint32 total_candidates

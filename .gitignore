@@ -1,7 +1,6 @@
 .vscode
 .agents
 .codex
-**/.cargo/
 
 /build
 /install

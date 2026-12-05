@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "task_id": "wheeled_patrol_example",
+  "platform": "pwm_differential",
+  "steps": [
+    {"action": "drive_to", "x": 1.0, "y": 0.0, "frame_id": "startup_navigation", "timeout_sec": 30},
+    {"action": "wait", "duration_sec": 2},
+    {"action": "drive_to", "x": 0.0, "y": 0.0, "yaw": 0.0, "frame_id": "startup_navigation", "timeout_sec": 30}
+  ]
+}

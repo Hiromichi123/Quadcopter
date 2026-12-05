@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "task_id": "aircraft_example",
+  "platform": "aircraft",
+  "steps": [
+    {"action": "takeoff", "target_altitude": 1.5, "timeout_sec": 20},
+    {"action": "go_to_target", "x": 1.0, "y": 0.0, "z": 1.5, "yaw": 0.0, "timeout_sec": 15, "stable_time_sec": 1.0},
+    {"action": "land", "timeout_sec": 20}
+  ]
+}

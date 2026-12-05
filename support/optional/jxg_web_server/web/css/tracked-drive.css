@@ -1,0 +1,13 @@
+.tracked-drive { box-sizing: border-box; width: min(100%, 29rem); margin: 1rem auto; padding: 1rem; text-align: center; border: 1px solid #425769; border-radius: .75rem; color: #eff5fa; background: #101820; }
+.tracked-drive h2 { margin: 0 0 .5rem; font-size: 1.2rem; }
+.tracked-drive p { margin: .65rem 0; }
+.tracked-drive button { padding: .65rem 1rem; border-radius: .6rem; border: 1px solid #7991a5; background: #213749; color: inherit; font: inherit; }
+.tracked-drive button:disabled { opacity: .45; }
+.tracked-drive [data-drive-stop] { background: #742c33; }
+.tracked-levers { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: 1rem 0; }
+.tracked-levers label { display: grid; justify-items: center; gap: .35rem; padding: .55rem; border: 1px solid #425769; border-radius: .65rem; }
+.tracked-levers span { font-size: .85rem; }
+.tracked-lever { writing-mode: vertical-lr; direction: rtl; width: 3rem; height: min(33vh, 12rem); accent-color: #86c7f5; touch-action: none; }
+#movement-control-view > .twist-readout,
+#movement-control-view > .ros-movement-section,
+#movement-control-view > #movement-quadruped-chassis { display: none; }

@@ -1,279 +1,35 @@
-# Quadcopter - ROS2 Quadcopter Flight Control System
+# Quadcopter C++ Interface Library
 
-🌐 Language / 语言: [简体中文](README.md) | **English**
+[简体中文](README.md)
 
-[![ROS2](https://img.shields.io/badge/ROS2-Humble-blue.svg)](https://docs.ros.org/en/humble/)
-[![License](https://img.shields.io/badge/license-TODO-green.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org/)
+`core_2026` provides C++17 interfaces for platform state, commands, and perception. The interface headers use the C++ standard library. The separate [TaskSequence parser](core_2026/config/task_sequence/README.md) uses JsonCpp. Both targets are installed and exported with ament.
 
-A ROS2-based quadcopter flight control system integrating vision, planning, and state-machine control. The repository supports multi-language development with C++, Python, and Rust.
+The `support/` directory contains the existing ROS messages and actions, localization and camera tools, vision packages, the standalone LiDAR launch file, and historical documentation.
 
-## 📑 Table of Contents
+The [mission runner](mission_runner/README.md) loads a JSON file and sends each step to a ROS 2 Action server in sequence.
 
-- [Overview](#overview)
-- [System Architecture](#system-architecture)
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Packages](#packages)
-- [Quick Start](#quick-start)
-- [Documentation](#documentation)
-- [Project Structure](#project-structure)
-- [Contributing](#contributing)
-
-## 🎯 Overview
-
-This project provides a complete quadcopter control stack, designed for practical ROS2-based development and experimentation.
-
-Core technologies include:
-
-- **ROS2 Humble**: robotics middleware
-- **Optional transport bridges**: Host-vehicle integration (MAVLink implementation removed)
-- **OpenCV**: computer vision
-- **PCL**: point cloud processing
-- **RealSense**: depth camera support
-- **Multi-language stack**: C++, Python, Rust
-
-## 🏗️ System Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Quadcopter System                      │
-├──────────────┬──────────────┬──────────────┬───────────────┤
-│ core (legacy)│ core_2026    │  core_rs     │  vision_py    │
-│ flight ctrl   │ layered C++  │  Rust stack  │  vision stack │
-├──────────────┴──────────────┴──────────────┴───────────────┤
-│                  ROS2 Communication Layer                   │
-│              (Topics, Services, Parameters)                 │
-├─────────────────────────────────────────────────────────────┤
-│                  Host-Vehicle Bridge (transport-agnostic)   │
-├─────────────────────────────────────────────────────────────┤
-│                      Flight Controller                      │
-│                        (PX4/ArduPilot)                      │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### core_2026 Internal Layering
-
-```
-┌──────────────────────────────────────────────────────┐
-│  layer4_system/   System orchestration               │
-│  DroneSystem · lifecycle · pre_flight_checks()       │
-├──────────────────────────────────────────────────────┤
-│  layer3_mission/  Mission execution                  │
-│  MissionExecutor · enum class state machine          │
-├──────────────────────────────────────────────────────┤
-│  layer2_control/  Flight control                     │
-│  FlightController · PidController (configurable)     │
-├──────────────────────────────────────────────────────┤
-│  layer1_hal/      Hardware abstraction               │
-│  DroneHAL (single ROS2 Node)                         │
-│  IStateProvider · ICommandPublisher · IVisionProvider│
-├──────────────────────────────────────────────────────┤
-│  layer0_common/   Shared data models                 │
-│  DroneState · Target · Velocity · Path               │
-└──────────────────────────────────────────────────────┘
-```
-
-## ✨ Features
-
-### Core
-- ✅ Autonomous flight control (position and velocity)
-- ✅ Path planning and waypoint following
-- ✅ Finite-state mission management
-- ✅ Vision-based object recognition and localization
-- ✅ Real-time obstacle avoidance
-
-### Advanced
-- 🔄 Hybrid multi-language architecture (C++/Python/Rust)
-- 🚀 High-performance Rust modules
-- 📷 Vision servoing support
-- 🎯 Marker/QR-related perception capability
-- 📊 RViz-friendly runtime monitoring
-
-## 💻 Requirements
-
-### OS
-- Ubuntu 20.04 LTS to 22.04 LTS (recommended)
-
-### Software
-- ROS2 Humble
-- Rust (stable)
-- Python 3.8+
-- OpenCV 4.x
-- PCL 1.10+
-- RealSense SDK 2.x
-
-### Hardware
-- MAVROS-compatible FCU (PX4/ArduPilot)
-- RealSense camera (optional)
-- GPS module (optional)
-
-## 📥 Installation
-
-### 1. Install ROS2 Humble
+In a workspace with ROS 2 Humble sourced, build and load the package:
 
 ```bash
-# FishROS one-click installer (friendly for beginners)
-wget http://fishros.com/install -O fishros && bash fishros
-
-# Or use official instructions:
-# https://docs.ros.org/en/humble/Installation.html
+colcon build --packages-select core_2026
+source install/setup.bash
 ```
 
-### 2. Install Rust
+Link the exported target in a downstream CMake project:
+
+```cmake
+find_package(core_2026 REQUIRED)
+target_link_libraries(my_target PRIVATE core_2026::core_2026)
+```
+
+Include headers such as `<core_2026/i_state_provider.hpp>` and use the `core_2026` namespace. The former control nodes and mission launch files have been removed. The historical documentation describes the previous architecture.
+
+[YOLIP](support/yolip/README.md) exposes on-demand detection as an Action. [Cooperation interfaces](support/optional/cooperation_interfaces/README.md) are available through an opt-in build.
+
+The device export of the [JXG web console](support/optional/jxg_web_server/README.md) is available as an optional standalone build.
+
+Save task JSON files in the repository's `tasks/` directory. With the required ROS 2 Action servers running, pass the file path to the runner from the repository root:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source $HOME/.cargo/env
-cargo install --debug cargo-ament-build
+ros2 run mission_runner mission_runner tasks/example_flight.json
 ```
-
-### 3. Install Python / colcon dependencies
-
-```bash
-pip install git+https://github.com/colcon/colcon-cargo.git
-pip install git+https://github.com/colcon/colcon-ros-cargo.git
-sudo apt install -y git libclang-dev python3-pip python3-vcstool
-```
-
-### 4. Optional: external bridge tools
-
-This repository has removed direct MAVLink protocol implementations. If you need to integrate with specific vehicle firmware, use a separate bridge tool or implement an adapter layer.
-
-### 5. Clone and build
-
-```bash
-git clone <repository-url> ~/ros2/quadcopter
-cd ~/ros2/quadcopter
-
-source /opt/ros/humble/setup.bash
-colcon build
-
-# Recommended for development
-colcon build --symlink-install
-
-# Build selected package
-colcon build --packages-select core_rs
-```
-
-### 6. Configure environment
-
-```bash
-echo "source ~/ros2/quadcopter/install/setup.bash" >> ~/.bashrc
-source ~/.bashrc
-```
-
-## 📦 Packages
-
-### core
-- Language: C++
-- Role: legacy core controller (stable but superseded)
-
-### core_2026
-- Language: C++17+
-- Role: refactored layered controller
-- Key points:
-  - `DroneHAL` is the only ROS2 node in the control stack
-  - `FlightController` depends on interfaces, not ROS node inheritance
-  - PID is modular and runtime configurable
-  - `MissionExecutor` uses explicit enum-based states
-
-See [core_2026/REFACTOR.md](core_2026/REFACTOR.md) for details.
-
-### core_rs
-- Language: Rust
-- Role: high-performance controller implementation
-
-### cv_tools
-- Language: C++
-- Role: CV helper library and message interfaces
-
-### vision_py
-- Language: Python
-- Role: visual perception and processing pipelines
-
-### ros2_tools
-- Language: C++
-- Role: utility nodes/messages for system integration
-
-### messages
-- Role: custom message/service definitions
-
-## 🚀 Quick Start
-
-```bash
-# Terminal 1
-ros2 launch mavros px4.launch
-
-# Terminal 2
-ros2 run core_rs core_rs
-
-# Terminal 3
-ros2 run vision_py ball_depth
-```
-
-Or launch a full stack (depending on your setup):
-
-```bash
-ros2 launch core_rs core.py
-```
-
-Useful checks:
-
-```bash
-ros2 node list
-ros2 topic list
-ros2 interface show cv_tools/msg/Vision
-```
-
-## 📚 Documentation
-
-See the `doc/` folder (Chinese):
-
-- [doc/1.安装指南.md](doc/1.安装指南.md)
-- [doc/2.ros2_rust指南.md](doc/2.ros2_rust指南.md)
-- [doc/3.编写第一个节点.md](doc/3.编写第一个节点.md)
-- [doc/4.开始写一个话题.md](doc/4.开始写一个话题.md)
-- [doc/ros2.md](doc/ros2.md)
-
-## 📂 Project Structure
-
-```text
-quadcopter/
-├── README.md
-├── README.en.md
-├── core/
-├── core_2026/
-├── core_rs/
-├── cv_tools/
-├── vision_py/
-├── ros2_tools/
-├── messages/
-├── vision/
-├── yolip/
-└── doc/
-```
-
-## 🤝 Contributing
-
-Contributions are welcome.
-
-1. Fork this repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📄 License
-
-TODO: add license information.
-
-## 👤 Maintainer
-
-**Hiromichi123**
-Email: 2271612727@qq.com
-
----
-
-2025 © Quadcopter Project

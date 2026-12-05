@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RL SAR Web 调试台</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#1a212b; --panel2:#222c39; --line:#2e3a48;
+    --txt:#d7e0ea; --dim:#8a99aa; --accent:#4da3ff; --green:#3ddc84;
+    --red:#ff5c5c; --orange:#ffb454; --yellow:#ffe066;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:13px/1.45 "SF Mono","Consolas","Microsoft YaHei",monospace;padding:10px}
+  h1{font-size:15px;margin:0}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  .panel h2{font-size:13px;margin:0 0 8px;color:var(--accent)}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#666;margin-right:6px}
+  .dot.ok{background:var(--green);box-shadow:0 0 6px var(--green)}
+  .dot.bad{background:var(--red);box-shadow:0 0 6px var(--red)}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:2px 6px;text-align:right;white-space:nowrap}
+  th{color:var(--dim);font-weight:normal;border-bottom:1px solid var(--line)}
+  td.idx,th.idx{text-align:center;color:var(--dim)}
+  tr.leg-FL td.name{color:#7fd3ff} tr.leg-FR td.name{color:#ffd47f}
+  tr.leg-RL td.name{color:#b08bff} tr.leg-RR td.name{color:#7fffbf}
+  td.name{text-align:left}
+  .stale{opacity:.35}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+    border-radius:6px;padding:7px 12px;cursor:pointer;font:inherit;user-select:none}
+  button:hover{border-color:var(--accent)}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.danger{border-color:#7a2f2f;color:#ff9a9a}
+  button.danger:hover{background:#3a1f1f}
+  button.go{border-color:#2f7a4d;color:#9affc4}
+  button.go:hover{background:#163425}
+  button.warn{border-color:#7a5a2f;color:#ffd49a}
+  button.hold{background:#2c3f55;border-color:var(--accent)}
+  .btns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+  .kv .k{color:var(--dim)}
+  .log{background:#0b0f14;border:1px solid var(--line);border-radius:6px;height:150px;
+    overflow-y:auto;padding:6px 8px;font-size:12px}
+  .log .t{color:#5a6b7c}
+  .log .ok{color:var(--green)} .log .err{color:var(--red)}
+  .log .info{color:var(--accent)} .log .warn{color:var(--orange)}
+  input[type=range]{width:130px;vertical-align:middle}
+  .hint{color:var(--dim);font-size:11px;margin-top:6px}
+  .badge{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--dim)}
+  .pad{display:grid;grid-template-columns:repeat(3,52px);grid-gap:5px;width:max-content}
+  .pad button{padding:9px 0;text-align:center}
+  .pad .empty{visibility:hidden}
+</style>
+</head>
+<body>
+
+<div class="panel">
+  <div class="row" style="justify-content:space-between">
+    <h1>RL SAR Web 调试台 <span class="badge" id="fsm">FSM: --</span>
+      <span class="badge" id="override">手柄覆盖: --</span></h1>
+    <div><span class="dot" id="wsdot"></span><span id="wsstate">未连接</span>
+      <span style="color:var(--dim);margin-left:14px">电机 <span id="mrate">--</span> Hz</span>
+      <span style="color:var(--dim);margin-left:10px">IMU <span id="irate">--</span> Hz</span>
+      <a href="/" target="_blank"
+         style="color:var(--accent);margin-left:14px;text-decoration:none;border:1px solid var(--line);padding:2px 9px;border-radius:10px">🤖 机器人本体控制单元</a></div>
+  </div>
+  <div class="hint">页面只读订阅，不会自动发任何动作指令；所有运动指令均需手动点击。急停随时点红色【PASSIVE 停】。</div>
+</div>
+
+<div class="row">
+  <div class="panel" style="flex:2;min-width:560px">
+    <h2>电机状态 (16) — kp/kd/torque/位置</h2>
+    <table id="mtab">
+      <thead><tr>
+        <th class="idx">#</th><th>关节</th>
+        <th>目标位置</th><th>实际位置</th>
+        <th>目标速度</th><th>实际速度</th>
+        <th>目标力矩</th><th>实际力矩</th>
+        <th>kp</th><th>kd</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div style="flex:1;min-width:280px">
+    <div class="panel">
+      <h2>IMU</h2>
+      <div class="kv">
+        <span class="k">quat w,x,y,z</span><span id="quat">--</span>
+        <span class="k">gyro x,y,z</span><span id="gyro">--</span>
+        <span class="k">acc x,y,z</span><span id="acc">--</span>
+        <span class="k">原始[10:20]</span><span id="imuextra" style="color:var(--dim)">--</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>FSM 指令 (/rl_real/command)</h2>
+      <div class="btns">
+        <button class="danger" data-cmd="passive">■ PASSIVE 停 (P)</button>
+        <button class="go" data-cmd="getup">↑ 起立 (0)</button>
+        <button class="warn" data-cmd="getdown">↓ 趴下 (9)</button>
+        <button class="go" data-cmd="locomotion">行走模式 (1)</button>
+      </div>
+      <div class="btns">
+        <button data-cmd="vel_stop">速度归零</button>
+        <button data-cmd="zero">电机置零</button>
+        <button data-cmd="nav_on">导航 ON</button>
+        <button data-cmd="nav_off">导航 OFF</button>
+      </div>
+      <div class="btns">
+        <button data-cmd="imu_on">IMU 流 ON</button>
+        <button data-cmd="imu_off">IMU 流 OFF</button>
+        <button data-cmd="status">查状态</button>
+        <button class="danger" data-cmd="quit">退出程序</button>
+      </div>
+
+      <h2 style="margin-top:10px">速度遥控 (/rl_real/cmd_vel)</h2>
+      <div class="row">
+        <div class="pad">
+          <span class="empty"></span><button data-vel="yaw+">Q<br>左转</button><span class="empty"></span>
+          <button data-vel="y+" id="vw">W<br>前进</button><button data-vel="stop" class="warn">停</button><button data-vel="y-">S<br>后退</button>
+          <button data-vel="x+">A<br>左移</button><button data-vel="yaw-">E<br>右转</button><button data-vel="x-">D<br>右移</button>
+        </div>
+        <div>
+          <div>线速度 <span id="vl">0.30</span> m/s</div>
+          <input type="range" id="lin" min="0" max="1" step="0.05" value="0.3">
+          <div style="margin-top:6px">角速度 <span id="va">0.30</span> rad/s</div>
+          <input type="range" id="ang" min="0" max="1.5" step="0.05" value="0.3">
+          <div class="hint">按住持续发送 10Hz，松开自动归零。坐标系按程序约定(A=+y 左移)。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>反馈日志 (/rl_real/feedback)</h2>
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+'use strict';
+// ---------- 常量 ----------
+const LEGS=['FL','FR','RL','RR'];
+// 每组 4 电机按 CAN ID 4,3,2,1 枚举 = 髋/大腿/小腿/足
+const JOINTS=[['髋(ID4)','hip'],['大腿(ID3)','thigh'],['小腿(ID2)','calf'],['足(ID1)','foot']];
+const FIELDS=['idx','tp','rp','tv','rv','tt','rt','kp','kd'];
+
+// ---------- DOM ----------
+const $=id=>document.getElementById(id);
+const tbody=$('mtab').tBodies[0];
+for(let i=0;i<16;i++){
+  const leg=LEGS[Math.floor(i/4)], j=JOINTS[i%4];
+  const tr=document.createElement('tr'); tr.className='leg-'+leg; tr.id='m'+i;
+  tr.innerHTML=`<td class="idx">${i}</td><td class="name">${leg} ${j[0]}</td>`+
+    '<td class="rp"></td>'.repeat(8);
+  tbody.appendChild(tr);
+}
+function setRow(i,vals){
+  const tds=document.getElementById('m'+i).children;
+  for(let k=2;k<=9;k++) tds[k].textContent=fmt(vals[k],k);
+  document.getElementById('m'+i).classList.remove('stale');
+}
+function fmt(v,col){
+  if(v===undefined||v===null||isNaN(v)) return '--';
+  if(col===2||col===3) return v.toFixed(3);
+  if(col===8) return v.toFixed(1);
+  if(col===9) return v.toFixed(1);
+  return v.toFixed(3);
+}
+
+// ---------- 日志 ----------
+function log(msg,cls){
+  const d=document.createElement('div');
+  const t=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  d.innerHTML=`<span class="t">${t}</span> <span class="${cls||''}">${escapeHtml(msg)}</span>`;
+  const box=$('log'); box.appendChild(d); box.scrollTop=box.scrollHeight;
+  while(box.children.length>200) box.removeChild(box.firstChild);
+}
+function escapeHtml(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+// ---------- rl_real_JXG 内置 WebSocket ----------
+let ws=null, connected=false;
+let mCount=0, iCount=0;
+let latestMotor=null, latestImu=null, lastDataTs=0;
+
+function connect(){
+  const url=`ws://${location.host}/ws`;
+  ws=new WebSocket(url);
+  ws.onopen=()=>{
+    connected=true;
+    $('wsdot').className='dot ok'; $('wsstate').textContent='已连接 '+url;
+    log('已连接主控程序','ok');
+    // 服务器自动推送遥测;连接后拉一次状态
+    setTimeout(()=>sendCommand('status'),500);
+  };
+  ws.onmessage=ev=>{
+    let m; try{m=JSON.parse(ev.data)}catch(e){return}
+    if(!m||!m.type) return;
+    if(m.type==='motor_state'){latestMotor=m.data;mCount++;lastDataTs=Date.now();}
+    else if(m.type==='imu_state'){latestImu=m.data;iCount++;}
+    else if(m.type==='feedback'){handleFeedback(m.data||'');}
+  };
+  ws.onclose=()=>{
+    connected=false;
+    $('wsdot').className='dot bad'; $('wsstate').textContent='连接断开, 3s 后重连';
+    log('连接断开','err'); setTimeout(connect,3000);
+  };
+  ws.onerror=()=>{try{ws.close()}catch(e){}};
+}
+function send(o){if(connected&&ws.readyState===1)ws.send(JSON.stringify(o));}
+function sendCommand(cmd){
+  send({type:'command',data:cmd});
+  log('发送指令: '+cmd,'info');
+}
+
+function handleFeedback(s){
+  let cls='';
+  if(/accepted|ready/.test(s))cls='ok';
+  else if(/error|fail|not ready|ignored|unknown/.test(s))cls='err';
+  else if(/status/.test(s))cls='warn';
+  log(s,cls);
+  const st=s.match(/state=(\S+)/); if(st)$('fsm').textContent='FSM: '+st[1];
+  const ov=s.match(/gamepad_override=(\S+)/); if(ov)$('override').textContent='手柄覆盖: '+ov[1];
+}
+
+// ---------- 速度遥控 ----------
+const vel={x:0,y:0,yaw:0,active:false,timer:null};
+function publishVel(){
+  send({type:'cmd_vel',vx:vel.y,vy:vel.x,yaw:vel.yaw});
+}
+function velTick(){ if(vel.active)publishVel(); }
+function velStop(){
+  vel.x=0;vel.y=0;vel.yaw=0;vel.active=false;
+  clearInterval(vel.timer);vel.timer=null;
+  publishVel(); log('速度归零','warn');
+}
+document.querySelectorAll('[data-vel]').forEach(b=>{
+  const key=b.dataset.vel;
+  const press=e=>{
+    e.preventDefault();
+    const lin=parseFloat($('lin').value), ang=parseFloat($('ang').value);
+    if(key==='stop'){velStop();return;}
+    if(key==='y+')vel.y=lin; else if(key==='y-')vel.y=-lin;
+    else if(key==='x+')vel.x=lin; else if(key==='x-')vel.x=-lin;
+    else if(key==='yaw+')vel.yaw=ang; else if(key==='yaw-')vel.yaw=-ang;
+    vel.active=true; b.classList.add('hold');
+    if(!vel.timer)vel.timer=setInterval(velTick,100);
+    publishVel();
+  };
+  const release=e=>{
+    e.preventDefault(); b.classList.remove('hold');
+    if(key!=='stop')velStop();
+  };
+  b.addEventListener('mousedown',press);
+  b.addEventListener('touchstart',press,{passive:false});
+  b.addEventListener('mouseup',release);
+  b.addEventListener('mouseleave',ev=>{if(ev.buttons)release(ev)});
+  b.addEventListener('touchend',release);
+});
+$('lin').oninput=e=>$('vl').textContent=parseFloat(e.target.value).toFixed(2);
+$('ang').oninput=e=>$('va').textContent=parseFloat(e.target.value).toFixed(2);
+
+// ---------- FSM 指令按钮 ----------
+document.querySelectorAll('[data-cmd]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const cmd=b.dataset.cmd;
+    if(cmd==='quit'&&!confirm('确认退出主程序？(需重启容器才能恢复)'))return;
+    // 置零类事件命令耗时约 2s 且无回馈帧, 点击后立即冷却, 防止重复触发
+    const cooldown=(cmd==='zero')?5000:0;
+    if(cooldown){
+      if(b.disabled)return;
+      b.disabled=true;
+      const oldText=b.textContent;
+      b.textContent=oldText+' 执行中…';
+      setTimeout(()=>{b.disabled=false;b.textContent=oldText;},cooldown);
+    }
+    sendCommand(cmd);
+  });
+});
+
+// ---------- 渲染节流 15Hz ----------
+setInterval(()=>{
+  if(latestMotor){
+    for(let i=0;i<16;i++){
+      const base=i*9, row=new Array(10);
+      for(let k=0;k<9;k++)row[k]=latestMotor[base+k];
+      setRow(i,row);
+    }
+    latestMotor=null;
+  }
+  document.querySelectorAll('#mtab tbody tr').forEach(tr=>{
+    if(Date.now()-lastDataTs>1000)tr.classList.add('stale');
+  });
+  if(latestImu){
+    const d=latestImu;
+    $('quat').textContent=d.slice(0,4).map(v=>v.toFixed(3)).join(', ');
+    $('gyro').textContent=d.slice(4,7).map(v=>v.toFixed(3)).join(', ');
+    $('acc').textContent=d.slice(7,10).map(v=>v.toFixed(3)).join(', ');
+    $('imuextra').textContent=d.slice(10).map(v=>v.toFixed(3)).join(', ');
+  }
+},66);
+
+// ---------- 频率统计 1s ----------
+setInterval(()=>{
+  $('mrate').textContent=mCount; mCount=0;
+  $('irate').textContent=iCount; iCount=0;
+},1000);
+
+log('页面就绪, 正在连接主控程序...','info');
+connect();
+</script>
+</body>
+</html>

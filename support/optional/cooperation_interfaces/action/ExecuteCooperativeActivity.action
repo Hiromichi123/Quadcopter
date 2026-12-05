@@ -1,0 +1,10 @@
+# Activity identifier understood by the future coordinator.
+string activity_id
+# Identifiers of the participating platforms, assigned by the deployment.
+string[] participant_ids
+---
+bool success
+string message
+cooperation_interfaces/ParticipantStatus[] participants
+---
+cooperation_interfaces/ParticipantStatus[] participants
