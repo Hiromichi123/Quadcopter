@@ -73,9 +73,33 @@ struct DetectRegionStep {
     std::uint16_t region_id;
 };
 
+using FlightCommand = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep>;
+
+enum class VisualOperation { Inspect, IfSeen, Align, LandOn, Bypass };
+enum class Selection { Unique, Leftmost, Rightmost, Largest, NearestCenter };
+
+struct VisualQuery {
+    std::string label, color, shape;
+    Selection select{Selection::Unique};
+    float min_confidence{0.8f};
+    std::uint32_t min_area_px{100};
+};
+
+// One vision step owns its query and both fully validated branch bodies.
+// The aircraft adapter owns camera calibration and controller limits.
+struct VisualStep {
+    VisualOperation operation{};
+    VisualQuery target;
+    std::vector<FlightCommand> on_seen, on_absent;
+    float timeout_sec{10};
+    float land_timeout_sec{30};
+    float clearance_m{};
+    bool pass_right{};
+};
+
 using TaskStep = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep,
                              DriveToStep, DriveVelocityStep, CheckStandStep, SetPostureStep,
-                             WaitStep, DetectRegionStep>;
+                             WaitStep, DetectRegionStep, VisualStep>;
 
 // Validated input for a task consumer. A running executor owns its cursor and
 // runtime context separately. This object itself does not dispatch commands.

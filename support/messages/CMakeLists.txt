@@ -20,6 +20,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/VisionMsg.msg"
   "msg/Vision.msg"
   "msg/RegionDetection.msg"
+  "msg/Segment.msg"
+  "action/AnalyzeScene.action"
   "action/DetectRegion.action"
   "action/Takeoff.action"
   "action/GoToTarget.action"

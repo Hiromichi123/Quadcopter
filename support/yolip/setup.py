@@ -30,7 +30,9 @@ setup(
     license='Apache License 2.0',
     entry_points={
         'console_scripts': [
-            'yolip = yolip.scripts.main:main'
+            'yolip = yolip.scripts.main:main',
+            'scene_analyzer = yolip.scripts.scene_node:main',
+            'visual_plan = yolip.scripts.visual_plan:main',
         ],
     },
 )

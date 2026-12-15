@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "task_id": "vision_branch",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "vision",
+      "operation": "if_seen",
+      "target": {
+        "color": "yellow",
+        "shape": "circle",
+        "select": "unique"
+      },
+      "timeout_sec": 20,
+      "then": [
+        {
+          "action": "track_velocity",
+          "vx": 0,
+          "vy": 0,
+          "vz": 0,
+          "yaw_rate": 0,
+          "duration_sec": 1
+        }
+      ]
+    }
+  ]
+}

@@ -31,9 +31,9 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 @lru_cache(maxsize=1)
-def load_model(cache_directory):
+def load_model(cache_directory, backbone="ViT-L-14"):
     Path(cache_directory).mkdir(parents=True, exist_ok=True)
-    model, preprocess = load_from_name("ViT-L-14", device=device, download_root=cache_directory)
+    model, preprocess = load_from_name(backbone, device=device, download_root=cache_directory)
     model.eval()
     logger.info("CLIP模型加载成功。")
     return model, preprocess

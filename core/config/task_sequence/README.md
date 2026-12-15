@@ -23,9 +23,10 @@
 | 飞机 | `go_to_target` | `x`、`y`、`z`、`yaw`、`timeout_sec`、`stable_time_sec` |
 | 飞机 | `track_velocity` | `vx`、`vy`、`vz`、`yaw_rate`、`duration_sec` |
 | 飞机 | `land` | `timeout_sec` |
+| 飞机 | `vision` | `operation` 和 `target`，条件动作、绕行和对准参数见 [视觉任务实现指南](../../../support/doc/VISUAL_TASKS.md) |
 
 位置、角度和时间分别用米、弧度和秒。地面速度使用机体系，地面航点以 `frame_id` 标明坐标系。飞机动作沿用现有 ROS 2 Action 的坐标和完成约定。设备适配器负责实际坐标系、运动限制、准备状态和安全检查。
 
 `load_task_sequence(path)` 读取文件，`parse_task_sequence(stream)` 读取流。CMake 消费者使用 `find_package(core REQUIRED)` 并链接 `core::task_sequence`。接口头和数据模型只依赖标准库，解析库使用 JsonCpp。
 
-已有的 `{"mission_id": "...", "steps": [...]}` 飞行文件仍可读取，支持原有四种飞行动作。旧 Web 的 `name/type/confirm` 配置需要按新版示例转换。当前飞行执行器使用共用解析器，执行范围仍为原有四种飞行动作。差速轮、四足狗、通用等待和视觉步骤已定义解析能力。新增动作时增加步骤类型和解析注册项，再由相应平台实现执行能力。
+已有的 `{"mission_id": "...", "steps": [...]}` 飞行文件仍可读取，支持原有四种飞行动作。旧 Web 的 `name/type/confirm` 配置需要按新版示例转换。当前飞行执行器使用共用解析器，C++ 版本支持原有四种飞行动作和 v1 的 `vision` 扩展。差速轮、四足狗、通用等待和视觉步骤已定义解析能力。新增动作时增加步骤类型和解析注册项，再由相应平台实现执行能力。

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "task_id": "vision_bypass",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "vision",
+      "operation": "bypass",
+      "target": {
+        "color": "yellow",
+        "select": "unique"
+      },
+      "timeout_sec": 20,
+      "side": "right",
+      "clearance_m": 0.4
+    }
+  ]
+}

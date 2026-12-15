@@ -1,4 +1,8 @@
-# 区域视觉识别
+# 区域视觉识别与实例分割
+
+`ros2 run yolip scene_analyzer` 启动独立的 `analyze_scene` Action，返回每个实例的掩膜和语义属性。`ros2 run yolip visual_plan '统计黄色圆形的数量和分布'` 将受限中文指令编译成任务 JSON。模型配置、消息和集成测试见 [视觉任务实现指南](../doc/VISUAL_TASKS.md)。
+
+## 旧区域识别接口
 
 `yolip` 提供 `detect_region` ROS 2 Action。Goal 的 `region_id` 是非零区域编号，用于关联识别结果。识别使用收到任务时缓存的最新相机帧，区域编号无需对应图像裁剪区域。
 

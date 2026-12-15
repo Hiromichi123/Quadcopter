@@ -15,7 +15,7 @@ using core::LandStep;
 using core::TakeoffStep;
 using core::TrackVelocityStep;
 
-using MissionStep = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep>;
+using MissionStep = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep, core::VisualStep>;
 
 struct MissionPlan {
     std::string id;

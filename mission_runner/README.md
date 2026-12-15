@@ -1,6 +1,6 @@
-# 线性任务
+# 线性任务与视觉决策
 
-`mission_runner` 在启动时读取并校验完整的 JSON 任务，按 `steps` 的数组顺序发送 ROS 2 Action。每一步必须收到 Action 成功状态且结果中的 `success` 为真，才会派发下一步。服务器拒绝或返回失败时，进程报错退出。控制层负责兑现 Action 的超时、到位与完成语义。
+`mission_runner` 在启动时读取并校验完整的 JSON 任务，按 `steps` 的数组顺序发送 ROS 2 Action。飞行动作需要 Action 成功且结果中的 `success` 为真。视觉步骤按返回掩膜选择分支或生成子动作，所有子动作成功后才推进外层游标。服务器拒绝或返回失败时，进程报错退出。控制层负责兑现 Action 的超时、到位与完成语义。
 
 在已加载 ROS 2 Humble 的工作区根目录构建：
 
@@ -23,6 +23,9 @@ ros2 run mission_runner mission_runner tasks/example_flight.json
 | `go_to_target` | `x`、`y`、`z`、`yaw`、`timeout_sec`、`stable_time_sec` |
 | `track_velocity` | `vx`、`vy`、`vz`、`yaw_rate`、`duration_sec` |
 | `land` | `timeout_sec` |
+| `vision`（感知端 `analyze_scene`） | `operation`、`target` 和操作专属参数 |
+
+使用 `ros2 run mission_runner mission_runner --validate tasks/vision_land.json` 可只校验任务文件。视觉步骤的分支、PID、地标绕行、降落条件及标定方法见 [视觉任务实现指南](../support/doc/VISUAL_TASKS.md)。
 
 距离用米，角度用弧度，时长用秒。目标坐标系和速度指令坐标系沿用控制端 Action 的约定。样例展示配置结构。
 

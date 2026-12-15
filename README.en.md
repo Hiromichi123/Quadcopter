@@ -35,6 +35,22 @@ ros2 run mission_runner mission_runner tasks/example_flight.json
 
 Downstream CMake consumers can use the `core::core` interface and `core::task_sequence` parser targets. Use `--symlink-install` for development involving Python or launch files.
 
+## Vision tasks and structured instructions
+
+The C++ runner requests timestamped instance masks through `analyze_scene`. Examples cover [scene counts](tasks/vision_inspect.json), [conditional actions](tasks/vision_branch.json), [PID alignment](tasks/vision_align.json), [landmark bypass](tasks/vision_bypass.json), and [landing after alignment](tasks/vision_land.json). The default pipeline uses color and shape filters. Optional backends include YOLO segmentation, Chinese CLIP, and a Qwen vision endpoint.
+
+The following example converts a Chinese instruction to count yellow circles and report their distribution into JSON. Validation works without a camera or flight controller.
+
+```bash
+source /opt/ros/humble/setup.bash
+colcon build --packages-up-to mission_runner yolip
+source install/setup.bash
+ros2 run yolip visual_plan '统计画面里黄色圆形的数量和分布' > /tmp/quad_plan.json
+ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
+```
+
+Execution requires `scene_analyzer` and a camera stream. Alignment and bypass require a calibrated downward-facing camera. Bypass also needs synchronized poses and the ground elevation. See the [vision task guide in Chinese](support/doc/VISUAL_TASKS.md) for model settings and simulation tests.
+
 ## JXG Web console
 
 The console provides camera streaming, telemetry, maps, mission pages, and device administration. Build the C++ HTTP/WebSocket backend separately from the ROS 2 workspace. The device integration uses the original ROS Topic protocol.

@@ -15,3 +15,16 @@ __pycache__/
 /gazebo-lighting.json
 /camera-[0-9]*.png
 /lighting-[0-9]*.tar
+
+# Local vision weights and inference engines
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.rknn
+*.engine
+*.gguf
+
+# Python environments and test caches
+.venv/
+.pytest_cache/

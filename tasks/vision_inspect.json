@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "task_id": "vision_inspect",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "vision",
+      "operation": "inspect",
+      "target": {
+        "color": "yellow",
+        "shape": "circle",
+        "select": "unique"
+      },
+      "timeout_sec": 20
+    }
+  ]
+}

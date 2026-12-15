@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include <json/json.h>
@@ -177,10 +178,104 @@ TaskStep parse_detect_region(const Json::Value& step, TaskPlatform) {
     return DetectRegionStep{static_cast<std::uint16_t>(id.asUInt())};
 }
 
-enum class ActionProfile { Flight, Ground, Quadruped, Shared };
+TaskStep parse_step(const Json::Value& step, TaskPlatform platform, bool legacy);
+
+std::vector<FlightCommand> parse_branch(const Json::Value& steps) {
+    if (!steps.isArray() || steps.empty()) {
+        throw std::runtime_error("branch must be a nonempty array of flight actions");
+    }
+    std::vector<FlightCommand> commands;
+    for (const auto& item : steps) {
+        const auto step = parse_step(item, TaskPlatform::Aircraft, true);
+        std::visit([&commands](const auto& command) {
+            if constexpr (std::is_constructible_v<FlightCommand, decltype(command)>) {
+                commands.emplace_back(command);
+            } else {
+                throw std::runtime_error("invalid branch action");
+            }
+        }, step);
+    }
+    return commands;
+}
+
+VisualQuery parse_query(const Json::Value& value) {
+    check_fields(value, {}, {"label", "color", "shape", "select", "min_confidence", "min_area_px"});
+    VisualQuery query;
+    if (value.isMember("label")) query.label = read_string(value, "label");
+    if (value.isMember("color")) {
+        query.color = read_string(value, "color");
+        if (query.color != "yellow" && query.color != "red" &&
+            query.color != "green" && query.color != "blue") {
+            throw std::runtime_error("unsupported target color");
+        }
+    }
+    if (value.isMember("shape")) {
+        query.shape = read_string(value, "shape");
+        if (query.shape != "circle" && query.shape != "rectangle") {
+            throw std::runtime_error("unsupported target shape");
+        }
+    }
+    if (query.color.empty() && query.label.empty() && query.shape.empty()) {
+        throw std::runtime_error("target needs a color, label or shape");
+    }
+    if (value.isMember("select")) {
+        const auto name = read_string(value, "select");
+        if (name == "leftmost") query.select = Selection::Leftmost;
+        else if (name == "rightmost") query.select = Selection::Rightmost;
+        else if (name == "largest") query.select = Selection::Largest;
+        else if (name == "nearest_center") query.select = Selection::NearestCenter;
+        else if (name != "unique") throw std::runtime_error("unsupported target selector");
+    }
+    if (value.isMember("min_confidence")) {
+        query.min_confidence = read_nonnegative(value, "min_confidence");
+        if (query.min_confidence > 1) throw std::runtime_error("min_confidence exceeds 1");
+    }
+    if (value.isMember("min_area_px")) {
+        const auto& area = value["min_area_px"];
+        if (!is_json_integer(area) || !area.isUInt() || !area.asUInt()) {
+            throw std::runtime_error("min_area_px must be a positive integer");
+        }
+        query.min_area_px = area.asUInt();
+    }
+    return query;
+}
+
+TaskStep parse_visual(const Json::Value& step, TaskPlatform) {
+    const auto op = read_string(step, "operation");
+    VisualStep result;
+    if (op == "if_seen") {
+        check_fields(step, {"action", "operation", "target", "then"}, {"else", "timeout_sec"});
+        result.operation = VisualOperation::IfSeen;
+        result.on_seen = parse_branch(step["then"]);
+        if (step.isMember("else")) result.on_absent = parse_branch(step["else"]);
+    } else if (op == "bypass") {
+        check_fields(step, {"action", "operation", "target", "side", "clearance_m"}, {"timeout_sec"});
+        result.operation = VisualOperation::Bypass;
+        const auto side = read_string(step, "side");
+        if (side != "left" && side != "right") throw std::runtime_error("expected side left or right");
+        result.pass_right = side == "right";
+        result.clearance_m = read_positive(step, "clearance_m");
+    } else if (op == "land_on") {
+        check_fields(step, {"action", "operation", "target"}, {"timeout_sec", "land_timeout_sec"});
+        result.operation = VisualOperation::LandOn;
+        if (step.isMember("land_timeout_sec")) result.land_timeout_sec = read_positive(step, "land_timeout_sec");
+    } else {
+        check_fields(step, {"action", "operation", "target"}, {"timeout_sec"});
+        if (op == "inspect") result.operation = VisualOperation::Inspect;
+        else if (op == "align") result.operation = VisualOperation::Align;
+        else throw std::runtime_error("unsupported vision operation");
+    }
+    result.target = parse_query(step["target"]);
+    if (step.isMember("timeout_sec")) result.timeout_sec = read_positive(step, "timeout_sec");
+    if (result.timeout_sec > 300) throw std::runtime_error("vision timeout exceeds 300 s");
+    return result;
+}
+
+enum class ActionProfile { Vision, Flight, Ground, Quadruped, Shared };
 
 bool supports(TaskPlatform platform, ActionProfile profile) {
     switch (profile) {
+        case ActionProfile::Vision:
         case ActionProfile::Flight: return platform == TaskPlatform::Aircraft;
         case ActionProfile::Ground: return platform != TaskPlatform::Aircraft;
         case ActionProfile::Quadruped: return platform == TaskPlatform::Quadruped;
@@ -197,6 +292,7 @@ struct ActionSpec {
 
 // Add a typed payload and a row here to register another action.
 constexpr ActionSpec actions[] = {
+    {"vision", ActionProfile::Vision, parse_visual},
     {"takeoff", ActionProfile::Flight, parse_takeoff},
     {"go_to_target", ActionProfile::Flight, parse_go_to_target},
     {"track_velocity", ActionProfile::Flight, parse_track_velocity},

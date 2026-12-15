@@ -22,7 +22,7 @@ tasks/*.json → core 的 TaskSequence 解析器 → mission_runner
 | [core](core/config/task_sequence/README.md) | 通用接口、数据上下文、任务格式和跨平台示例 |
 | [tasks](tasks/example_flight.json) | 仓库根目录的任务配置与飞行示例 |
 | [mission_runner](mission_runner/README.md) | 校验完整任务，按 JSON 顺序派发飞行动作 |
-| [messages](support/messages/) | 飞行动作、视觉消息与区域识别 Action |
+| [messages](support/messages/) | 飞行动作、区域识别和实例分割 Action |
 | [ros2_tools](support/ros2_tools/NAVIGATION.md) | 定位、点云与里程计对齐、避障地图和速度安全检查 |
 | [cv_tools](support/cv_tools/)、[vision_py](support/vision_py/)、[yolip](support/yolip/README.md) | 相机与视觉工具，含按需区域识别 |
 | [协同接口](support/optional/cooperation_interfaces/README.md) | 按需构建的多平台协同消息与 Action |
@@ -56,6 +56,22 @@ ros2 run mission_runner mission_runner tasks/example_flight.json
 ```
 
 任务字段、平台支持和运行细节见 [TaskSequence 格式](core/config/task_sequence/README.md) 与 [mission_runner 使用说明](mission_runner/README.md)。定位、避障地图和安全检查见 [地面导航说明](support/ros2_tools/NAVIGATION.md)。
+
+## 视觉任务与结构化指令
+
+C++ 执行器通过 `analyze_scene` 获取带时间戳的实例掩膜，支持[单帧统计](tasks/vision_inspect.json)、[条件分支](tasks/vision_branch.json)、[PID 对准](tasks/vision_align.json)、[地标绕行](tasks/vision_bypass.json)和[对准后降落](tasks/vision_land.json)。默认按颜色和形状分割，可选用 YOLO 实例分割、中文 CLIP 或 Qwen 视觉服务。
+
+下面的命令将中文指令转换为任务 JSON 并校验，验证过程无需相机或飞控。
+
+```bash
+source /opt/ros/humble/setup.bash
+colcon build --packages-up-to mission_runner yolip
+source install/setup.bash
+ros2 run yolip visual_plan '统计画面里黄色圆形的数量和分布' > /tmp/quad_plan.json
+ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
+```
+
+运行视觉任务需要启动 `scene_analyzer` 并接入图像源。对准和绕行需要下视相机标定，绕行还需要同步定位与地面标高。模型配置、动作约定和模拟测试见[视觉任务实现指南](support/doc/VISUAL_TASKS.md)。
 
 ## JXG Web 控制台
 

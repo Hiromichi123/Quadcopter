@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "task_id": "vision_land",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "vision",
+      "operation": "land_on",
+      "target": {
+        "color": "yellow",
+        "shape": "circle",
+        "select": "rightmost"
+      },
+      "timeout_sec": 20
+    }
+  ]
+}
