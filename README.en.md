@@ -1,83 +1,144 @@
-# Quadcopter · ROS 2 Robot Missions and Control
+<h1 align="center">Quadcopter</h1>
+<p align="center"><strong>Describe a mission in JSON, run it through ROS 2 Actions, and use visual feedback to choose the next move.</strong></p>
+<p align="center">
+  <a href="README.md">简体中文</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#vision-tasks">Vision tasks</a> ·
+  <a href="#simulation-and-web-console">Simulation and web console</a> ·
+  <a href="#development">Development</a>
+</p>
 
-[简体中文](README.md)
+[![JXG Web showing the warehouse, aisle camera and lighting controls](support/doc/images/gazebo/console.png)](support/optional/jxg_web_server/README.md)
 
-Quadcopter began as a quadrotor control project. The current workspace provides cross-platform task descriptions, ROS 2 Action dispatch, localization and perception interfaces, and ground navigation and safety checks. Task JSON describes aircraft, differential-drive and quadruped missions. The current `mission_runner` dispatches aircraft actions to device-side Action servers.
+**Ubuntu 22.04 · ROS 2 Humble · C++17 · Python 3.10**
 
-## Architecture and packages
+Quadcopter began as a quadrotor control project. The shared task format describes aircraft, differential-drive and quadruped missions. The C++ runner, `mission_runner`, dispatches aircraft actions to a device-side controller.
 
-| Component | Purpose |
-| --- | --- |
-| [core](core/config/task_sequence/README.md) | C++17 interfaces, data snapshots, TaskSequence JSON parser, and ground navigation algorithms |
-| [tasks](tasks/example_flight.json) | Repository-level task files and the example flight |
-| [mission_runner](mission_runner/README.md) | Full task validation and sequential flight-action dispatch |
-| [messages](support/messages/) | Flight and perception message and Action definitions |
-| [ros2_tools](support/ros2_tools/NAVIGATION.md) | Localization, time-aligned point clouds, obstacle maps, and velocity safety checks |
-| [cv_tools](support/cv_tools/), [vision_py](support/vision_py/), [yolip](support/yolip/README.md) | Camera and perception tools, including on-demand region detection |
-| [Cooperation interfaces](support/optional/cooperation_interfaces/README.md) | Optional multi-platform coordination messages and Actions |
-| [JXG Web](support/optional/jxg_web_server/README.md) | Desktop and mobile console and the device-side HTTP/WebSocket gateway |
+## Quick start
 
-## Build and run
-
-The workspace targets Ubuntu 22.04 and ROS 2 Humble. The C++ core uses C++17, CMake, ament, and JsonCpp. Install camera and vision dependencies for the selected packages. RealSense cameras require the matching SDK. Deployments need a controller implementing the repository's Action interfaces.
+From the repository root, build the runner and validate the sample mission. Validation works without a camera or flight controller. The build requires ROS 2 Humble, colcon, CMake and JsonCpp.
 
 ```bash
 source /opt/ros/humble/setup.bash
 colcon build --packages-up-to mission_runner
 source install/setup.bash
+ros2 run mission_runner mission_runner --validate tasks/example_flight.json
 ```
 
-With the required Action servers running, pass a task from the repository's `tasks/` directory to the runner. The runner advances after a successful result.
+The example takes off to 1.5 m, moves to local coordinates `(1, 0, 1.5)`, holds the target for one second and lands. Store mission files in [tasks/](tasks/).
+
+<details>
+<summary><strong>Run the flight example</strong> · Requires device-side Action servers</summary>
+
+Start the controller that implements `takeoff`, `go_to_target` and `land`. Check coordinate frames and flight conditions before running the command below. The runner checks all required servers before dispatch and advances only after each step succeeds.
 
 ```bash
 ros2 run mission_runner mission_runner tasks/example_flight.json
 ```
 
-Downstream CMake consumers can use the `core::core` interface and `core::task_sequence` parser targets. Use `--symlink-install` for development involving Python or launch files.
+[Sample JSON](tasks/example_flight.json) · [Task fields and platforms](core/config/task_sequence/README.md) · [Runner and result handling](mission_runner/README.md)
 
-## Vision tasks and structured instructions
+</details>
 
-The C++ runner requests timestamped instance masks through `analyze_scene`. Examples cover [scene counts](tasks/vision_inspect.json), [conditional actions](tasks/vision_branch.json), [PID alignment](tasks/vision_align.json), [landmark bypass](tasks/vision_bypass.json), and [landing after alignment](tasks/vision_land.json). The default pipeline uses color and shape filters. Optional backends include YOLO segmentation, Chinese CLIP, and a Qwen vision endpoint.
+## Vision tasks
 
-The following example converts a Chinese instruction to count yellow circles and report their distribution into JSON. Validation works without a camera or flight controller.
+For a request to land over the rightmost yellow circle, the runner first filters instances by color and shape. It compares mask centroids, associates the selected target across frames, and requests landing once alignment is stable.
+
+| Example | Visual decision | Result |
+| --- | --- | --- |
+| [Inspect](tasks/vision_inspect.json) | How many yellow circles are visible? | Report counts, pixel coordinates and distribution across the frame |
+| [Branch](tasks/vision_branch.json) | Is the target visible? | Request a one-second hold on a match, otherwise continue |
+| [Align](tasks/vision_align.json) | How far is the target from the principal point? | Apply horizontal PID corrections across frames |
+| [Bypass](tasks/vision_bypass.json) | Where is the right edge of the ground marker? | Project its bounds and generate three local waypoints |
+| [Land](tasks/vision_land.json) | Has the same target stayed centered? | Check mask coverage and request landing |
+
+The commands below turn a Chinese instruction into a task and validate it. The default pipeline uses OpenCV. Optional backends include YOLO instance segmentation, Chinese CLIP and a Qwen vision endpoint.
 
 ```bash
-source /opt/ros/humble/setup.bash
 colcon build --packages-up-to mission_runner yolip
 source install/setup.bash
 ros2 run yolip visual_plan '统计画面里黄色圆形的数量和分布' > /tmp/quad_plan.json
 ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
 ```
 
-Execution requires `scene_analyzer` and a camera stream. Alignment and bypass require a calibrated downward-facing camera. Bypass also needs synchronized poses and the ground elevation. See the [vision task guide in Chinese](support/doc/VISUAL_TASKS.md) for model settings and simulation tests.
+Execution requires `scene_analyzer` and a camera stream. Alignment, landing and bypass require a calibrated downward-facing camera. Bypass also needs synchronized poses and the ground elevation. The projection assumes a flat marker. The device controller handles 3D collision avoidance. [Vision task guide](support/doc/VISUAL_TASKS.md) · [Models and perception nodes](support/yolip/README.md)
 
-## JXG Web console
+## Simulation and web console
 
-The console provides camera streaming, telemetry, maps, mission pages, and device administration. Build the C++ HTTP/WebSocket backend separately from the ROS 2 workspace. The device integration uses the original ROS Topic protocol.
+| Warehouse exterior | Shelf layout |
+| :---: | :---: |
+| ![Arched roof, side windows and roller door](support/doc/images/gazebo/exterior.png) | ![Four 20 m shelf rows and three aisles](support/doc/images/gazebo/layout.png) |
+
+### Gazebo
+
+Gazebo Classic 11 runs the physics simulation. The Three.js console lets you place models, inspect collision geometry and compare light settings from a fixed camera pose. Start the service on Linux or WSL.
+
+```bash
+./support/optional/jxg_web_server/tools/gazebo_web.sh
+```
+
+Open [the local simulator](http://127.0.0.1:18771/?gazebo), select the **4 × 20 m** version of `warehouse.world` and load the world. The warehouse uses the PX4 `shelves_high2` model. Choose the Three.js aisle camera to see lighting changes. Native Gazebo cameras use the lighting in the world file. [Aisle view](support/doc/images/gazebo/aisle.png) · [Setup and capture guide](support/optional/jxg_web_server/README.md)
+
+### JXG Web
+
+The desktop and mobile consoles include video, telemetry, maps, mission pages and device management. Preview the pages locally with the following commands.
 
 ```bash
 python3 support/optional/jxg_web_server/tools/prepare_vendor.py
 python3 -m http.server 8080 --bind 127.0.0.1 --directory support/optional/jxg_web_server/web
 ```
 
-The preview serves the desktop and mobile pages. Telemetry, video streams, and task submission require the device backend. See the [JXG Web documentation](support/optional/jxg_web_server/README.md) for dependencies and deployment resources.
+[Desktop preview](http://127.0.0.1:8080/) · [Mobile preview](http://127.0.0.1:8080/mobile.html)
 
-## Gazebo simulation
+Live features require the separately built C++ HTTP/WebSocket gateway. The mission page uses the device's ROS topic protocol. WebRTC, audio and hardware encoding depend on the target platform.
 
-![JXG Web showing the warehouse aisle, lighting controls and camera preview](support/doc/images/gazebo/console.png)
+## Development
 
-Gazebo Classic 11 runs the physics simulation. The desktop console renders the scene in Three.js and lets you inspect collision geometry, place models and compare lighting presets from a fixed camera pose.
-
-```bash
-./support/optional/jxg_web_server/tools/gazebo_web.sh
+```mermaid
+flowchart LR
+    A["Task JSON"] --> B["core · Parse and validate"]
+    B --> C["mission_runner"]
+    C -->|"Flight Action"| D["Device controller"]
+    E["Camera"] --> F["yolip · Scene analysis"]
+    C -->|"Analysis request"| F
+    F -->|"Timestamped instance masks"| C
+    G["ros2_tools"] -->|"Synchronized pose"| C
 ```
 
-Open [the local simulator](http://127.0.0.1:18771/?gazebo) and choose the **4 × 20 m** version of `warehouse.world`. The warehouse uses the PX4 `shelves_high2` model. The Three.js lighting controls affect browser-rendered images only. See the [setup and usage guide](support/optional/jxg_web_server/README.md) for dependencies and camera options.
+| Module | Responsibility |
+| --- | --- |
+| [core](core/) | C++17 data contexts, task parsing, waypoint control, local planning and recovery |
+| [mission_runner](mission_runner/README.md) | Task progress, Action preflight, vision decisions and result handling |
+| [messages](support/messages/) | Flight Actions, region detection, scene analysis and instance masks |
+| [ros2_tools](support/ros2_tools/NAVIGATION.md) | Localization, point cloud and odometry alignment, obstacle maps and velocity checks |
+| [cv_tools](support/cv_tools/) · [vision_py](support/vision_py/) · [yolip](support/yolip/README.md) | Cameras, perception tools and vision Action servers |
+| [Cooperation interfaces](support/optional/cooperation_interfaces/README.md) | Optional multi-platform coordination messages and Actions |
 
-## Development and maintenance
+<details>
+<summary><strong>CMake integration and tests</strong></summary>
 
-Use `colcon list` to inspect package discovery and `colcon test --packages-select core ros2_tools` for the navigation and safety tests. Regular development takes place on `main`.
+```cmake
+find_package(core REQUIRED)
+target_link_libraries(my_target PRIVATE core::core core::task_sequence)
+```
 
-The [original English README](https://github.com/Hiromichi123/Quadcopter/blob/305a984/README.en.md) preserves the earlier control architecture, build guide, launches, and Rust setup. Individual packages declare their licenses in `package.xml`.
+Use `colcon list` to inspect package discovery and `--symlink-install` when editing launch files or Python code. RealSense cameras require the matching SDK. Install the dependencies for the selected packages before running the tests.
 
-Maintained by **Hiromichi123**. Report issues through GitHub Issues. Thanks to the ROS 2 community and the ros2-rust, PX4, and MAVROS projects.
+```bash
+colcon build --packages-up-to mission_runner yolip ros2_tools
+source install/setup.bash
+colcon test --packages-select core ros2_tools
+colcon test-result --verbose
+python3 -m unittest discover -s support/yolip/test -v
+python3 mission_runner/test/visual_integration.py
+```
+
+The integration test uses synthetic camera frames, mock poses and simulated flight controls. It requires ROS 2 discovery across processes.
+
+</details>
+
+---
+
+Maintained by **Hiromichi123** · [Report an issue](https://github.com/Hiromichi123/Quadcopter/issues) · [Original architecture and setup](https://github.com/Hiromichi123/Quadcopter/blob/305a984/README.en.md) · [Refactoring notes](support/doc/REFACTOR.md)
+
+Regular development takes place on `main`. Each package lists its license in `package.xml`. Thanks to the ROS 2, PX4 and MAVROS communities.

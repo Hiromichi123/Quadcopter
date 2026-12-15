@@ -1,113 +1,144 @@
-# Quadcopter · ROS 2 机器人任务与控制
+<h1 align="center">Quadcopter</h1>
+<p align="center"><strong>用 JSON 描述飞行任务，用 ROS 2 Action 执行，用视觉反馈决定下一步。</strong></p>
+<p align="center">
+  <a href="README.en.md">English</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#视觉任务">视觉任务</a> ·
+  <a href="#仿真与控制台">仿真与控制台</a> ·
+  <a href="#开发指南">开发指南</a>
+</p>
 
-[English](README.en.md)
+[![JXG Web 仿真控制台：仓库过道、实时相机和光照设置](support/doc/images/gazebo/console.png)](support/optional/jxg_web_server/README.md)
 
-Quadcopter 最初用于四旋翼飞行控制，现有工作区提供跨平台任务描述、ROS 2 Action 调度、定位与视觉接口，以及地面导航和安全检查。任务 JSON 支持无人机、差速底盘与四足平台。当前 `mission_runner` 派发无人机动作，由设备侧 Action 服务端执行。
+**Ubuntu 22.04 · ROS 2 Humble · C++17 · Python 3.10**
 
-## 系统架构
+Quadcopter 从四旋翼飞控项目发展而来。共用的任务格式可以描述无人机、差速底盘和四足平台的动作。当前 C++ 执行器 `mission_runner` 负责无人机任务，设备侧控制节点负责实际飞行。
 
-```text
-tasks/*.json → core 的 TaskSequence 解析器 → mission_runner
-                                                 ↓ ROS 2 Action
-                                           设备侧控制适配器
+## 快速开始
 
-传感器 → ros2_tools / vision_py / yolip → 状态、观测与局部地图
-设备侧 Web 控制台 ↔ 原设备网关 ↔ 遥测、相机和任务话题
-```
-
-`core` 导出 C++17 数据类型和状态、指令、视觉接口。定位快照携带坐标系与源时间戳，接收时间可用于有效期检查。解析目标 `core::task_sequence` 使用 JsonCpp。地面导航模块包含到点控制、足迹扫掠、局部轨迹选择和恢复算法。
-
-| 组件 | 用途 |
-| --- | --- |
-| [core](core/config/task_sequence/README.md) | 通用接口、数据上下文、任务格式和跨平台示例 |
-| [tasks](tasks/example_flight.json) | 仓库根目录的任务配置与飞行示例 |
-| [mission_runner](mission_runner/README.md) | 校验完整任务，按 JSON 顺序派发飞行动作 |
-| [messages](support/messages/) | 飞行动作、区域识别和实例分割 Action |
-| [ros2_tools](support/ros2_tools/NAVIGATION.md) | 定位、点云与里程计对齐、避障地图和速度安全检查 |
-| [cv_tools](support/cv_tools/)、[vision_py](support/vision_py/)、[yolip](support/yolip/README.md) | 相机与视觉工具，含按需区域识别 |
-| [协同接口](support/optional/cooperation_interfaces/README.md) | 按需构建的多平台协同消息与 Action |
-| [JXG Web](support/optional/jxg_web_server/README.md) | 桌面与移动控制台、设备侧 HTTP/WebSocket 网关 |
-
-## 环境与构建
-
-工作区以 Ubuntu 22.04 和 ROS 2 Humble 为基线。核心使用 C++17、CMake、ament 和 JsonCpp，任务执行器依赖 ROS 2 Action。相机与感知依赖按包安装，使用 RealSense 相机时需要对应 SDK。部署到飞控时，准备能实现仓库 Action 接口的设备侧适配器。
-
-在 ROS 2 工作区根目录运行以下命令。改动 launch 或 Python 文件较频繁时，可用 `--symlink-install` 进行开发。
+在仓库根目录构建执行器并校验示例。这个过程无需连接飞控或相机。构建依赖包括 ROS 2 Humble、colcon、CMake 和 JsonCpp。
 
 ```bash
 source /opt/ros/humble/setup.bash
 colcon build --packages-up-to mission_runner
 source install/setup.bash
+ros2 run mission_runner mission_runner --validate tasks/example_flight.json
 ```
 
-下游 CMake 项目可以选择接口目标或任务解析目标。
+示例包含三个步骤。飞机起飞至 1.5 米，前往局部坐标 `(1, 0, 1.5)`，到位稳定 1 秒后降落。任务文件统一放在 [tasks/](tasks/)。
 
-```cmake
-find_package(core REQUIRED)
-target_link_libraries(my_target PRIVATE core::core core::task_sequence)
-```
+<details>
+<summary><strong>执行飞行示例</strong> · 需要设备侧 Action 服务</summary>
 
-## 快速开始
-
-将任务 JSON 放在仓库根目录的 `tasks/`。所需的 Action 服务端启动后，从仓库根目录传入配置路径。执行器仅在收到成功结果后派发下一步。
+启动实现 `takeoff`、`go_to_target` 和 `land` 的控制节点，确认坐标系和飞行条件后运行下方命令。执行器会预检所需服务，每步成功后才派发下一步。
 
 ```bash
 ros2 run mission_runner mission_runner tasks/example_flight.json
 ```
 
-任务字段、平台支持和运行细节见 [TaskSequence 格式](core/config/task_sequence/README.md) 与 [mission_runner 使用说明](mission_runner/README.md)。定位、避障地图和安全检查见 [地面导航说明](support/ros2_tools/NAVIGATION.md)。
+[查看示例 JSON](tasks/example_flight.json) · [任务字段与平台支持](core/config/task_sequence/README.md) · [执行器与返回状态](mission_runner/README.md)
 
-## 视觉任务与结构化指令
+</details>
 
-C++ 执行器通过 `analyze_scene` 获取带时间戳的实例掩膜，支持[单帧统计](tasks/vision_inspect.json)、[条件分支](tasks/vision_branch.json)、[PID 对准](tasks/vision_align.json)、[地标绕行](tasks/vision_bypass.json)和[对准后降落](tasks/vision_land.json)。默认按颜色和形状分割，可选用 YOLO 实例分割、中文 CLIP 或 Qwen 视觉服务。
+## 视觉任务
 
-下面的命令将中文指令转换为任务 JSON 并校验，验证过程无需相机或飞控。
+例如，收到“在画面里最右侧的黄色圆形上方降落”时，执行器先筛选黄色圆形，再按掩膜质心选出最右侧目标。随后用连续图像修正水平位置，确认对准后才发出降落请求。
+
+| 示例 | 视觉决策 | 执行结果 |
+| --- | --- | --- |
+| [场景统计](tasks/vision_inspect.json) | 单帧中有几个黄色圆形？ | 输出数量、像素位置和左中右分布 |
+| [条件分支](tasks/vision_branch.json) | 是否看到了目标？ | 命中后请求悬停 1 秒，未命中则继续 |
+| [PID 对准](tasks/vision_align.json) | 目标偏离画面主点多少？ | 根据多帧误差修正水平速度 |
+| [地标绕行](tasks/vision_bypass.json) | 怎样从黄色地标右侧经过？ | 将地面标记投影为三个局部航点 |
+| [对准后降落](tasks/vision_land.json) | 同一目标是否连续稳定居中？ | 检查掩膜覆盖后请求降落 |
+
+**从中文生成任务**。下面的命令只生成并校验 JSON。基础分割使用 OpenCV，模型可按需接入 YOLO 实例分割、中文 CLIP 或 Qwen 视觉服务。
 
 ```bash
-source /opt/ros/humble/setup.bash
 colcon build --packages-up-to mission_runner yolip
 source install/setup.bash
 ros2 run yolip visual_plan '统计画面里黄色圆形的数量和分布' > /tmp/quad_plan.json
 ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
 ```
 
-运行视觉任务需要启动 `scene_analyzer` 并接入图像源。对准和绕行需要下视相机标定，绕行还需要同步定位与地面标高。模型配置、动作约定和模拟测试见[视觉任务实现指南](support/doc/VISUAL_TASKS.md)。
+实际执行需要 `scene_analyzer` 和相机图像。对准、降落和绕行需要已标定的下视相机，绕行还依赖同步定位和地面标高。地标投影适用于平面标记，三维避障由设备侧处理。[视觉任务实现指南](support/doc/VISUAL_TASKS.md) · [模型与感知节点](support/yolip/README.md)
 
-## JXG Web 控制台
+## 仿真与控制台
 
-JXG Web 提供桌面和移动端页面，覆盖相机视频、遥测、地图、任务页面和设备管理。C++ 后端提供 HTTP/WebSocket 网关，并按设备依赖接入 WebRTC、语音和板端编码。Web 工程位于 `support/optional/jxg_web_server/`，由独立的 CMake 构建入口管理。
+| 仓库外观 | 货架布局 |
+| :---: | :---: |
+| ![拱顶仓库、侧窗与卷帘门](support/doc/images/gazebo/exterior.png) | ![四排 20 米货架和三条过道](support/doc/images/gazebo/layout.png) |
+
+### Gazebo 仿真
+
+Gazebo Classic 11 运行物理仿真，浏览器通过 Three.js 显示场景。在 Linux 或 WSL 中启动服务，即可放置模型、检查碰撞体，并固定相机位姿比较不同光照。
+
+```bash
+./support/optional/jxg_web_server/tools/gazebo_web.sh
+```
+
+打开[本地仿真控制台](http://127.0.0.1:18771/?gazebo)，选择 **warehouse.world · 拱顶仓库 / 4 × 20 m**，点击“加载世界”。示例依赖 PX4 的 `shelves_high2` 模型。选择 Three.js 过道相机观察光照变化。Gazebo 原生相机使用世界文件里的静态灯光。[过道相机原图](support/doc/images/gazebo/aisle.png) · [安装依赖与采集说明](support/optional/jxg_web_server/README.md)
+
+### JXG Web
+
+桌面和移动控制台提供相机视频、遥测、地图、任务页面和设备管理。以下命令可在本机预览页面。
 
 ```bash
 python3 support/optional/jxg_web_server/tools/prepare_vendor.py
 python3 -m http.server 8080 --bind 127.0.0.1 --directory support/optional/jxg_web_server/web
 ```
 
-本地预览可访问桌面页 `http://127.0.0.1:8080/` 和移动页 `http://127.0.0.1:8080/mobile.html`。遥测、视频和任务下发需要设备侧服务。当前 Web 任务页面通过原设备的 ROS Topic 协议通信。构建依赖和部署资源见 [JXG Web 文档](support/optional/jxg_web_server/README.md)。
+[桌面预览](http://127.0.0.1:8080/) · [移动预览](http://127.0.0.1:8080/mobile.html)
 
-## Gazebo 仿真与视觉测试
+实时功能依赖独立构建的 C++ HTTP/WebSocket 网关。Web 任务页面沿用设备侧 ROS 话题协议。WebRTC、语音和板端编码按设备依赖启用。
 
-![新版 JXG Web 仿真控制台，左侧显示仓库和过道相机，右侧调节吊灯、日光和曝光](support/doc/images/gazebo/console.png)
+## 开发指南
 
-Gazebo Classic 11 负责物理仿真。桌面浏览器用 Three.js 显示实时场景，可放置模型、查看碰撞体、调节环境光，并在同一相机位姿下批量采集不同光照的图像。
-
-在装有 Gazebo Classic 11 的 Linux 或 WSL 环境中，从仓库根目录启动仿真服务。
-
-```bash
-./support/optional/jxg_web_server/tools/gazebo_web.sh
+```mermaid
+flowchart LR
+    A["任务 JSON"] --> B["core · 解析与校验"]
+    B --> C["mission_runner"]
+    C -->|"飞行 Action"| D["设备侧控制节点"]
+    E["相机"] --> F["yolip · 场景分析"]
+    C -->|"分析请求"| F
+    F -->|"带时间戳的实例掩膜"| C
+    G["ros2_tools"] -->|"同步定位"| C
 ```
 
-打开[本地仿真控制台](http://127.0.0.1:18771/?gazebo)，选择 **warehouse.world · 拱顶仓库 / 4 × 20 m**，点击“加载世界”。示例依赖 PX4 的 `shelves_high2` 模型。选择 Three.js 过道相机可观察窗光和吊灯变化，Gazebo 原生相机保留世界文件中的灯光设置。
-
-| 仓库外观 | 俯视剖面 |
+| 模块 | 开发入口 |
 | --- | --- |
-| ![弧形屋顶、侧窗与卷帘门](support/doc/images/gazebo/exterior.png) | ![四排 20 米货架与过道布局](support/doc/images/gazebo/layout.png) |
+| [core](core/) | C++17 数据上下文、任务解析、到点控制、局部轨迹与恢复算法 |
+| [mission_runner](mission_runner/README.md) | 任务游标、Action 预检、视觉决策与结果处理 |
+| [messages](support/messages/) | 飞行动作、区域识别、场景分析和实例掩膜定义 |
+| [ros2_tools](support/ros2_tools/NAVIGATION.md) | 定位、点云与里程计对齐、地面避障地图和速度安全检查 |
+| [cv_tools](support/cv_tools/) · [vision_py](support/vision_py/) · [yolip](support/yolip/README.md) | 相机、感知工具和视觉 Action 服务 |
+| [协同接口](support/optional/cooperation_interfaces/README.md) | 按需构建的多平台协同消息和 Action |
 
-[查看过道相机原图](support/doc/images/gazebo/aisle.png) · [安装依赖、地图路径和采集说明](support/optional/jxg_web_server/README.md)
+<details>
+<summary><strong>接入 CMake 与运行测试</strong></summary>
 
-## 开发与维护
+```cmake
+find_package(core REQUIRED)
+target_link_libraries(my_target PRIVATE core::core core::task_sequence)
+```
 
-使用 `colcon list` 检查包发现情况，使用 `colcon test --packages-select core ros2_tools` 运行 C++ 导航和安全测试。Python 模块遵循 PEP 8。仓库的日常开发在 `main` 上进行。
+使用 `colcon list` 检查包发现。频繁修改 launch 或 Python 文件时，可在构建时加入 `--symlink-install`。使用 RealSense 时需要匹配的 SDK。安装对应包的依赖后可运行以下测试。
 
-旧版分层控制、安装手册、历史启动流程和更早的 Rust 指南保存在 [原中文 README](https://github.com/Hiromichi123/Quadcopter/blob/305a984/README.md)。原控制实现的设计说明见 [历史重构记录](support/doc/REFACTOR.md)。
+```bash
+colcon build --packages-up-to mission_runner yolip ros2_tools
+source install/setup.bash
+colcon test --packages-select core ros2_tools
+colcon test-result --verbose
+python3 -m unittest discover -s support/yolip/test -v
+python3 mission_runner/test/visual_integration.py
+```
 
-维护者为 **Hiromichi123**。问题和改进可通过 GitHub Issues 提交。各包的许可证声明见各自的 `package.xml`。感谢 ROS 2 社区及 ros2-rust、PX4 和 MAVROS 项目。
+集成测试使用合成相机、模拟定位和模拟飞控，要求 ROS 2 能跨进程发现服务。
+
+</details>
+
+---
+
+维护者 **Hiromichi123** · [提交问题](https://github.com/Hiromichi123/Quadcopter/issues) · [早期架构与安装手册](https://github.com/Hiromichi123/Quadcopter/blob/305a984/README.md) · [重构记录](support/doc/REFACTOR.md)
+
+日常开发在 `main` 上进行。各包许可证见对应的 `package.xml`。感谢 ROS 2、PX4 和 MAVROS 社区。
