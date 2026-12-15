@@ -49,7 +49,7 @@ import { initCameraView, setCameraViewVisible } from './camera-view.js?v=2026102
 import { initLidarView, setLidarViewVisible } from './lidar-view.js?v=2026102001';
 import { initSysAdmin, setTerminalVisible, setFilesVisible, setSystemVisible, setSyslogVisible, setModelsVisible, setServicesVisible, setProcessesVisible, setNetVisible, setDevVisible, setRcVisible, setAboutVisible, setPlatformVisible } from './sysadmin.js?v=2026111405';
 import { initBattery, setBatteryVisible } from './battery.js?v=2026111401';
-import { BRAIN_TABS, initBrainShell, setBrainTab, isSimulationVisible, showUnifiedVisual, setDefaultVisualView } from '../brain/brain-shell.js?v=20261127directions';
+import { BRAIN_TABS, initBrainShell, setBrainTab, isSimulationVisible, showUnifiedVisual, setDefaultVisualView } from '../brain/brain-shell.js?v=20261214gazebo';
 
 // 全局 401 拦截:会话 Cookie 过期/服务端更换令牌时,任何 fetch 收到 401
 // 都统一回到登录页(文档级导航本身也会被后端 302,这里覆盖接口层失效)
@@ -127,11 +127,12 @@ const TAB_GROUPS_MAP = {
   control: ['movement', 'ros', 'joint', 'dashboard', 'rc', 'models'],
   system:  ['terminal', 'system', 'syslog', 'services', 'processes', 'net', 'dev', 'files', 'battery', 'about', 'platform'],
   brain: BRAIN_TABS,
+  gazebo: ['brain-gazebo'],
 };
 const TAB_TO_GROUP = Object.fromEntries(
   Object.entries(TAB_GROUPS_MAP).flatMap(([g, tabs]) => tabs.map((t) => [t, g]))
 );
-const DESKTOP_CONTROL_TABS = ['terminal', 'system', 'files', 'battery', ...BRAIN_TABS];
+const DESKTOP_CONTROL_TABS = ['brain-gazebo', 'terminal', 'system', 'files', 'battery', ...BRAIN_TABS];
 const MOBILE_CONTROL_TABS = ['movement', 'sim', 'ros', 'joint', 'dashboard', 'models', 'rc', 'battery', ...BRAIN_TABS];
 function loadPersistedControlTab() {
   try {
@@ -2299,6 +2300,9 @@ initSysAdmin();
 // 电池页签为小脑专属(BMS 蓝牙在狗体),大脑角色跳过初始化
 if (WEB_ROLE !== 'brain') initBattery();
 initBrainShell();
+if (document.querySelector('#gz-view') && new URLSearchParams(location.search).has('gazebo')) {
+  activeControlTab = 'brain-gazebo';
+}
 
 // 立即应用持久化的页签,避免刷新后先闪一下默认「话题调试」;
 // 此时模型可能未加载,重建逻辑均有 try/catch,模型就绪后会再应用一次

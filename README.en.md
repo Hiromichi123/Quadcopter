@@ -46,6 +46,18 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory support/optional/jxg_we
 
 The preview serves the desktop and mobile pages. Telemetry, video streams, and task submission require the device backend. See the [JXG Web documentation](support/optional/jxg_web_server/README.md) for dependencies and deployment resources.
 
+## Gazebo simulation
+
+![JXG Web showing the warehouse aisle, lighting controls and camera preview](support/doc/images/gazebo/console.png)
+
+Gazebo Classic 11 runs the physics simulation. The desktop console renders the scene in Three.js and lets you inspect collision geometry, place models and compare lighting presets from a fixed camera pose.
+
+```bash
+./support/optional/jxg_web_server/tools/gazebo_web.sh
+```
+
+Open [the local simulator](http://127.0.0.1:18771/?gazebo) and choose the **4 × 20 m** version of `warehouse.world`. The warehouse uses the PX4 `shelves_high2` model. The Three.js lighting controls affect browser-rendered images only. See the [setup and usage guide](support/optional/jxg_web_server/README.md) for dependencies and camera options.
+
 ## Development and maintenance
 
 Use `colcon list` to inspect package discovery and `colcon test --packages-select core ros2_tools` for the navigation and safety tests. Regular development takes place on `main`.

@@ -68,6 +68,26 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory support/optional/jxg_we
 
 本地预览可访问桌面页 `http://127.0.0.1:8080/` 和移动页 `http://127.0.0.1:8080/mobile.html`。遥测、视频和任务下发需要设备侧服务。当前 Web 任务页面通过原设备的 ROS Topic 协议通信。构建依赖和部署资源见 [JXG Web 文档](support/optional/jxg_web_server/README.md)。
 
+## Gazebo 仿真与视觉测试
+
+![新版 JXG Web 仿真控制台，左侧显示仓库和过道相机，右侧调节吊灯、日光和曝光](support/doc/images/gazebo/console.png)
+
+Gazebo Classic 11 负责物理仿真。桌面浏览器用 Three.js 显示实时场景，可放置模型、查看碰撞体、调节环境光，并在同一相机位姿下批量采集不同光照的图像。
+
+在装有 Gazebo Classic 11 的 Linux 或 WSL 环境中，从仓库根目录启动仿真服务。
+
+```bash
+./support/optional/jxg_web_server/tools/gazebo_web.sh
+```
+
+打开[本地仿真控制台](http://127.0.0.1:18771/?gazebo)，选择 **warehouse.world · 拱顶仓库 / 4 × 20 m**，点击“加载世界”。示例依赖 PX4 的 `shelves_high2` 模型。选择 Three.js 过道相机可观察窗光和吊灯变化，Gazebo 原生相机保留世界文件中的灯光设置。
+
+| 仓库外观 | 俯视剖面 |
+| --- | --- |
+| ![弧形屋顶、侧窗与卷帘门](support/doc/images/gazebo/exterior.png) | ![四排 20 米货架与过道布局](support/doc/images/gazebo/layout.png) |
+
+[查看过道相机原图](support/doc/images/gazebo/aisle.png) · [安装依赖、地图路径和采集说明](support/optional/jxg_web_server/README.md)
+
 ## 开发与维护
 
 使用 `colcon list` 检查包发现情况，使用 `colcon test --packages-select core ros2_tools` 运行 C++ 导航和安全测试。Python 模块遵循 PEP 8。仓库的日常开发在 `main` 上进行。

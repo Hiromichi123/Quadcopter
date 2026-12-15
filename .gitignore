@@ -8,3 +8,10 @@
 
 *.pyc
 __pycache__/
+
+# Local Gazebo data and simulation exports
+/.gazebo/
+/.ros/
+/gazebo-lighting.json
+/camera-[0-9]*.png
+/lighting-[0-9]*.tar

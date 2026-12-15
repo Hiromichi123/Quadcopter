@@ -38,6 +38,7 @@
     </script>
 <link href="./brain/brain.css?v=20261127placeholder" rel="stylesheet"/><link href="./brain/yolo.css?v=20261112a" rel="stylesheet"/><link rel="stylesheet" href="/css/tracked-drive.css?v=integration1">
 <script type="module" src="/js/tracked-drive.js?v=20261127sameorigin"></script>
+<link rel="stylesheet" href="./brain/gazebo.css"/>
 </head>
 <body class="sim-off unified-web">
 <main id="app">
@@ -58,10 +59,11 @@
 </div>
 <div class="topbar">
 <div class="brand">机器人本体控制单元 <span class="brand-sub">JJJS-MCC-M1</span></div>
+<div id="gz-brand">Gazebo Classic <span>仿真工作区</span></div>
 <div class="load-status" id="load-status">读取机器人模型...</div>
 <span class="ros-status ros-offline" id="ros-status" title="遥测通道:原生 /ws(速度/电量/状态)">未连接</span>
 <span class="ros-status ros-offline" id="ros-data-status" title="数据通道:/ws?mode=rosbridge(点云/相机/IMU/任务)">数据:未连接</span>
-<label class="unified-visual-selector">展示 <select aria-label="可视化界面" id="unified-visual-select"><option value="simulation">3D 仿真</option><option value="camera">相机</option><option value="lidar">雷达点云</option><option value="avoidance">避障图</option><option hidden="" value="maps">地图管理</option></select></label></div>
+<label class="unified-visual-selector">展示 <select aria-label="可视化界面" id="unified-visual-select"><option value="simulation">本体 3D</option><option hidden value="gazebo">Gazebo 仿真</option><option value="camera">相机</option><option value="lidar">雷达点云</option><option value="avoidance">避障图</option><option hidden="" value="maps">地图管理</option></select></label></div>
 <div aria-label="视图控制" class="scene-tools">
 <div class="ros-url-dd">
 <input aria-label="ROS 地址" autocomplete="off" class="ros-url-input" id="ros-url-input" placeholder="ws://host:port" spellcheck="false" type="url"/>
@@ -97,6 +99,34 @@
 <div class="hint">拖拽旋转视角 · 滚轮缩放 · 右键平移</div>
 <button aria-label="切换控制面板" class="panel-toggle" id="panel-toggle">⚙</button>
 <div class="panel-backdrop" id="panel-backdrop"></div>
+<section class="brain-visual gz" data-brain-visual="gazebo" hidden id="gz-view">
+  <div class="gz-toolbar">
+    <strong id="gz-world-title">Gazebo Classic</strong>
+    <span id="gz-clock"></span>
+    <button data-gz="play" disabled>运行</button>
+    <button data-gz="pause" disabled>暂停</button>
+    <button data-gz="step" disabled>单步</button>
+    <button data-gz="reset" disabled>重置</button>
+    <button id="gz-full">全屏</button>
+  </div>
+  <div id="gz-stage">
+    <canvas id="gz-canvas" aria-label="Gazebo 三维场景"></canvas>
+    <div id="gz-empty"><strong>选择一个 Gazebo 世界</strong><span>从右侧加载地图，或连接已运行的仿真。</span></div>
+    <div id="gz-views" hidden>
+      <button id="gz-inside" hidden>室内</button><button id="gz-fit">全景</button><button id="gz-top">俯视</button>
+      <button id="gz-focus">聚焦</button><label><input type="checkbox" id="gz-follow"/>跟随</label>
+    </div>
+    <figure id="gz-preview" hidden>
+      <canvas id="gz-optical" aria-label="Three.js 光照相机" hidden></canvas>
+      <img id="gz-image" alt="Gazebo 相机画面" hidden/>
+      <figcaption id="gz-image-label"></figcaption>
+      <button id="gz-corner" title="切换相机小窗位置">移窗</button>
+      <button id="gz-enlarge" title="放大或还原相机画面">放大</button>
+    </figure>
+    <div id="gz-hud"></div>
+  </div>
+  <div class="gz-bottom"><span id="gz-count"></span><span>拖动旋转 · 右键平移 · 滚轮缩放 · 单击选中</span></div>
+</section>
 <div class="brain-visual" data-brain-visual="camera" hidden="" id="brain-visual-camera"><section class="camera-section">
 <div class="camera-toolbar">
 <div aria-label="相机画面通道" class="cam-channels">
@@ -215,7 +245,8 @@
 <div class="control-tabs-wrap">
 <div aria-label="功能分组" class="control-tabs-groupbar" role="tablist">
 <button aria-selected="true" class="tabs-group-btn active" data-tab-group="system" type="button">⚙ 系统</button>
-<button aria-selected="false" class="tabs-group-btn" data-tab-group="brain" type="button">大脑</button></div>
+<button aria-selected="false" class="tabs-group-btn" data-tab-group="brain" type="button">大脑</button>
+<button aria-selected="false" class="tabs-group-btn" data-tab-group="gazebo" aria-controls="gazebo-controls" type="button">Gazebo 仿真</button></div>
 <div aria-label="控制方式" class="control-tabs" data-group-tabs="system" role="tablist">
 <button aria-controls="terminal-control-view" aria-selected="true" class="active" data-control-tab="terminal" id="terminal-tab" role="tab">系统终端</button>
 <button aria-controls="system-control-view" aria-selected="false" data-control-tab="system" id="system-tab" role="tab">系统管理</button>
@@ -230,6 +261,77 @@
 </div>
 <div aria-label="大脑功能" class="control-tabs" data-group-tabs="brain" hidden="" role="tablist"><button aria-controls="brain-helmet-control-view" aria-selected="false" data-control-tab="brain-helmet" id="brain-helmet-tab" role="tab" type="button">作业监护</button><button aria-controls="brain-mission-control-view" aria-selected="false" data-control-tab="brain-mission" id="brain-mission-tab" role="tab" type="button">任务状态</button><button aria-controls="brain-mission-mgr-control-view" aria-selected="false" data-control-tab="brain-mission-mgr" id="brain-mission-mgr-tab" role="tab" type="button">任务管理</button><button aria-controls="brain-avoidance-control-view" aria-selected="false" data-control-tab="brain-avoidance" id="brain-avoidance-tab" role="tab" type="button">避障</button><button aria-controls="brain-maps-control-view" aria-selected="false" data-control-tab="brain-maps" id="brain-maps-tab" role="tab" type="button">地图管理</button><button aria-controls="brain-slam-control-view" aria-selected="false" data-control-tab="brain-slam" id="brain-slam-tab" role="tab" type="button">SLAM · Point-LIO</button><button aria-controls="brain-dog-control-view" aria-selected="false" data-control-tab="brain-dog" id="brain-dog-tab" role="tab" type="button">dog_node</button><button aria-controls="brain-voice-control-view" aria-selected="false" data-control-tab="brain-voice" id="brain-voice-tab" role="tab" type="button">语音生成</button><button aria-controls="brain-peripherals-control-view" aria-selected="false" data-control-tab="brain-peripherals" id="brain-peripherals-tab" role="tab" type="button">外设状态</button><button aria-controls="brain-debug-control-view" aria-selected="false" data-control-tab="brain-debug" id="brain-debug-tab" role="tab" type="button">调试</button><button aria-controls="brain-rosdebug-control-view" aria-selected="false" data-control-tab="brain-rosdebug" id="brain-rosdebug-tab" role="tab" type="button">话题调试</button><button aria-controls="brain-telemetry-control-view" aria-selected="false" data-control-tab="brain-telemetry" id="brain-telemetry-tab" role="tab" type="button">传感器数据</button><button aria-controls="brain-analysis-control-view" aria-selected="false" data-control-tab="brain-analysis" id="brain-analysis-tab" role="tab" type="button">智能分析</button><button aria-controls="brain-deploy-control-view" aria-selected="false" data-control-tab="brain-deploy" id="brain-deploy-tab" role="tab" type="button">算法布控</button><button aria-controls="brain-models-control-view" aria-selected="false" data-control-tab="brain-models" id="brain-models-tab" role="tab" type="button">模型管理</button></div></div>
 
+<div class="brain-panel gz" id="gazebo-controls" data-brain-panel="gazebo" hidden role="tabpanel">
+  <div id="gz-message" role="status" aria-live="polite">正在读取仿真资源…</div>
+  <a id="gz-local" href="http://127.0.0.1:18771/?gazebo" target="_blank" rel="noopener" hidden>打开本机仿真控制台 ↗</a>
+  <section>
+    <div class="gz-row"><h2>世界地图</h2><button id="gz-scan">刷新文件</button></div>
+    <input id="gz-world-search" type="search" placeholder="搜索 .world / .sdf" aria-label="搜索地图"/>
+    <select id="gz-world" aria-label="世界文件"></select>
+    <small id="gz-world-path"></small>
+    <div class="gz-row"><button id="gz-load" class="gz-primary">加载世界</button><button id="gz-stop" disabled>关闭仿真</button></div>
+    <details><summary>连接外部 Gazebo · 只读</summary>
+      <div class="gz-row"><input id="gz-external" value="default" aria-label="外部世界名"/><button id="gz-attach">连接</button></div>
+    </details>
+  </section>
+  <section id="gz-light">
+    <div class="gz-row"><h2>环境光照</h2><span id="gz-light-mode"></span><button id="gz-revert">还原</button></div>
+    <div class="gz-row">
+      <button id="gz-prev" aria-label="上一组光照">‹</button>
+      <select id="gz-preset" aria-label="光照预设"></select>
+      <button id="gz-next" aria-label="下一组光照">›</button>
+    </div>
+    <div id="gz-light-summary"></div>
+    <div id="gz-pendant-fields" hidden></div>
+    <details id="gz-tune"><summary>太阳、天空与镜头 · 自定义预设</summary>
+      <div id="gz-light-fields"></div>
+      <label class="gz-row">阴影精度<select id="gz-resolution">
+        <option value="0">关闭</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="4096">4096</option>
+      </select></label>
+      <details><summary>局部补光灯 · 世界坐标</summary><div id="gz-lamp-fields"></div></details>
+      <div class="gz-row"><input id="gz-preset-name" maxlength="32" placeholder="自定义预设名称" aria-label="预设名称"/><button id="gz-save">保存</button><button id="gz-remove">删除</button></div>
+    </details>
+    <details id="gz-sequence"><summary>多场景测试与配置文件</summary>
+      <div id="gz-checklist"></div>
+      <div class="gz-row"><label class="gz-row">间隔 / 秒<input type="number" id="gz-interval" value="5" min="1" max="600" step="1"/></label><button id="gz-cycle">循环预览</button></div>
+      <div class="gz-row"><button id="gz-export">导出 JSON</button><button id="gz-import">导入 JSON</button>
+      <input type="file" id="gz-json" accept=".json,application/json" hidden/></div>
+    </details>
+    <small id="gz-light-note" role="status" hidden></small>
+  </section>
+  <section>
+    <div class="gz-row"><h2>仿真相机</h2><span id="gz-camera-state"></span></div>
+    <select id="gz-camera" aria-label="相机话题"><option value="">关闭画面</option></select>
+    <div class="gz-row"><label>帧率上限<select id="gz-fps"><option>5</option><option selected>12</option><option>20</option><option>30</option></select></label>
+    <label id="gz-jpeg">JPEG 质量<select id="gz-quality"><option>50</option><option selected>80</option><option>95</option></select></label></div>
+    <small id="gz-camera-help">选择 Three.js 视角测试光照，Gazebo 原生图像保持原样。</small>
+    <details id="gz-mount" hidden><summary>机头安装位置与视场角</summary><div id="gz-mount-fields"></div></details>
+    <div class="gz-row" id="gz-photos" hidden>
+      <button id="gz-photo">保存 PNG</button><button id="gz-batch" title="在同一姿态下为勾选的预设分别拍照，附参数 JSON">同帧批量采集</button>
+    </div>
+  </section>
+  <section>
+    <div class="gz-row"><h2>场景与障碍物</h2><button id="gz-refresh">同步场景</button></div>
+    <select id="gz-selection" aria-label="场景对象"></select>
+    <div class="gz-row gz-checks">
+      <label><input type="checkbox" id="gz-grid"/>网格</label>
+      <label><input type="checkbox" id="gz-visuals" checked/>外观</label>
+      <label><input type="checkbox" id="gz-collision"/>碰撞体</label>
+    </div>
+    <label class="gz-row">画质<select id="gz-scale"><option value="0.75">省电 · 0.75×</option><option value="1" selected>标准 · 1×</option><option value="1.5">高清 · 1.5×</option></select></label>
+    <details id="gz-warnings" hidden><summary id="gz-warning-count"></summary><div id="gz-warning-list"></div></details>
+  </section>
+  <section id="gz-edit">
+    <h2>模型库与放置</h2>
+    <input id="gz-model-search" type="search" placeholder="搜索模型，如 iris、block" aria-label="搜索模型"/>
+    <select id="gz-model" aria-label="模型文件"></select>
+    <small id="gz-model-path"></small>
+    <input id="gz-name" placeholder="实例名称" aria-label="实例名称"/>
+    <div id="gz-coords"></div>
+    <div class="gz-row"><button id="gz-pick">在地面选点</button><button id="gz-spawn" class="gz-primary">添加模型</button></div>
+    <div class="gz-row"><button id="gz-read">读取选中位姿</button><button id="gz-move">移动选中</button><button id="gz-delete">移除选中</button></div>
+  </section>
+</div>
 <!-- 参数报警配置页:阈值规则 + 当前报警列表(规则持久化到 localStorage) -->
 <div aria-labelledby="alarm-tab" class="control-view" hidden="" id="alarm-control-view" role="tabpanel">
 <section aria-label="参数报警配置" class="cartesian-section">
@@ -1460,7 +1562,7 @@
 </main>
 <script src="./vendor/xterm/xterm.js?v=530"></script>
 <script src="./vendor/xterm/fit-addon.js?v=080"></script>
-<script src="./js/main.js?v=20261127directions" type="module"></script>
+<script src="./js/main.js?v=20261214gazebo" type="module"></script>
 <script>
       // PWA Service Worker 注册:使页面在机载计算机关机/重启期间仍可从缓存加载。
       // 注意:仅注册,不拦截 WebSocket(/ws 遥测命令),离线时前端显示断开态。

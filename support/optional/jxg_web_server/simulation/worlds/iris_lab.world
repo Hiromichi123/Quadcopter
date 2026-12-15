@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="default">
+    <include><uri>model://sun</uri></include>
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://iris</uri><pose>0 0 0.12 0 0 0</pose></include>
+    <model name="gate">
+      <static>true</static>
+      <pose>3 0 0 0 0 0</pose>
+      <link name="frame">
+        <collision name="left_collision"><pose>0 1.2 1 0 0 0</pose><geometry><box><size>0.25 0.25 2</size></box></geometry></collision>
+        <visual name="left"><pose>0 1.2 1 0 0 0</pose><geometry><box><size>0.25 0.25 2</size></box></geometry><material><ambient>0.09 0.56 0.65 1</ambient><diffuse>0.09 0.56 0.65 1</diffuse></material></visual>
+        <collision name="right_collision"><pose>0 -1.2 1 0 0 0</pose><geometry><box><size>0.25 0.25 2</size></box></geometry></collision>
+        <visual name="right"><pose>0 -1.2 1 0 0 0</pose><geometry><box><size>0.25 0.25 2</size></box></geometry><material><ambient>0.09 0.56 0.65 1</ambient><diffuse>0.09 0.56 0.65 1</diffuse></material></visual>
+        <collision name="top_collision"><pose>0 0 2.1 0 0 0</pose><geometry><box><size>0.25 2.65 0.2</size></box></geometry></collision>
+        <visual name="top"><pose>0 0 2.1 0 0 0</pose><geometry><box><size>0.25 2.65 0.2</size></box></geometry><material><ambient>0.09 0.56 0.65 1</ambient><diffuse>0.09 0.56 0.65 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="marker">
+      <static>true</static>
+      <pose>1.6 -1.45 0.4 0 0 0</pose>
+      <link name="post">
+        <collision name="collision"><geometry><cylinder><radius>0.24</radius><length>0.8</length></cylinder></geometry></collision>
+        <visual name="visual"><geometry><cylinder><radius>0.24</radius><length>0.8</length></cylinder></geometry><material><ambient>0.94 0.39 0.09 1</ambient><diffuse>0.94 0.39 0.09 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="overview">
+      <static>true</static>
+      <link name="mount">
+        <sensor name="camera" type="camera">
+          <pose>-3.3 -1.25 1.45 0 0.18 0.26</pose>
+          <always_on>false</always_on><update_rate>15</update_rate>
+          <camera>
+            <horizontal_fov>1.1</horizontal_fov>
+            <image><width>640</width><height>360</height><format>R8G8B8</format></image>
+            <clip><near>0.04</near><far>100</far></clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
+  </world>
+</sdf>

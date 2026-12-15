@@ -1,3 +1,13 @@
 /web/vendor/
 /build/
 /bin/
+
+# Local capture output and standalone bridge builds
+/captures/
+/camera-[0-9]*.png
+/lighting-[0-9]*.tar
+/gazebo-lighting.json
+/simulation/bridge
+/simulation/camera.jpg
+/simulation/camera.jpg.part
+/simulation/server.log
