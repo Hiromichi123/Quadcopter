@@ -12,8 +12,15 @@ namespace {
 
 using messages::action::GoToTarget;
 using messages::action::Land;
+using messages::action::HoldPosition;
 using messages::action::Takeoff;
 using messages::action::TrackVelocity;
+
+const char* action_name(const Takeoff::Goal&) { return "takeoff"; }
+const char* action_name(const GoToTarget::Goal&) { return "go_to_target"; }
+const char* action_name(const TrackVelocity::Goal&) { return "track_velocity"; }
+const char* action_name(const Land::Goal&) { return "land"; }
+const char* action_name(const HoldPosition::Goal&) { return "hold_position"; }
 
 template<class Goal>
 Goal goal_for_task(const std::string& task_id) {
@@ -70,12 +77,21 @@ bool wait_until(const rclcpp::Node::SharedPtr& node, const Future& future,
 
 } // namespace
 
-RosActionStepExecutor::RosActionStepExecutor(const rclcpp::Node::SharedPtr& node)
-    : node_(node),
+RosActionStepExecutor::RosActionStepExecutor(const rclcpp::Node::SharedPtr& node,
+                                           MissionSupervisor& supervisor)
+    : node_(node), supervisor_(supervisor),
       takeoff_(rclcpp_action::create_client<Takeoff>(node, "takeoff")),
       go_to_target_(rclcpp_action::create_client<GoToTarget>(node, "go_to_target")),
       track_velocity_(rclcpp_action::create_client<TrackVelocity>(node, "track_velocity")),
       land_(rclcpp_action::create_client<Land>(node, "land")) {}
+
+std::chrono::nanoseconds RosActionStepExecutor::server_wait() const {
+    const auto remaining = supervisor_.deadline() - Clock::now();
+    if (remaining <= Clock::duration::zero()) {
+        throw MissionFailure("MISSION_TIMEOUT", "Parent deadline reached during preflight");
+    }
+    return std::min(Clock::duration(std::chrono::seconds(5)), remaining);
+}
 
 bool RosActionStepExecutor::prepare(const MissionContext& context) {
     const auto& steps = context.plan().steps;
@@ -84,24 +100,35 @@ bool RosActionStepExecutor::prepare(const MissionContext& context) {
             if constexpr (std::is_same_v<std::decay_t<decltype(command)>, core::VisualStep>) {
                 return prepare_visual(command);
             } else {
-                return client_for(command)->wait_for_action_server(std::chrono::seconds(5));
+                return client_for(command)->wait_for_action_server(server_wait());
             }
         }, steps[index]);
         if (!ready) {
-            RCLCPP_ERROR(node_->get_logger(), "Step '%s': required Action server is unavailable",
-                         context.task_id(index).c_str());
-            return false;
+            throw MissionFailure("ACTION_UNAVAILABLE", context.task_id(index) + ": required Action unavailable");
         }
     }
     return true;
 }
 
 bool RosActionStepExecutor::execute(const MissionContext& context) {
+    if (Clock::now() >= supervisor_.deadline()) {
+        throw MissionFailure("MISSION_TIMEOUT", "Parent mission budget exhausted");
+    }
     const auto id = context.task_id(context.step_index());
     return std::visit([this, &id](const auto& command) {
         if constexpr (std::is_same_v<std::decay_t<decltype(command)>, core::VisualStep>) {
+            using Op = core::VisualOperation;
+            switch (command.operation) {
+                case Op::Inspect: supervisor_.begin_step("inspect"); break;
+                case Op::IfSeen: supervisor_.begin_step("if_seen"); break;
+                case Op::Align: supervisor_.begin_step("align"); break;
+                case Op::LandOn: supervisor_.begin_step("land_on"); break;
+                case Op::Bypass: supervisor_.begin_step("bypass"); break;
+                case Op::FindAndHold: supervisor_.begin_step("find_and_hold"); break;
+            }
             return execute_visual(command, id);
         } else {
+            supervisor_.begin_step(action_name(make_goal(command, id)));
             return dispatch(command, id);
         }
     }, context.current_step());
@@ -110,7 +137,7 @@ bool RosActionStepExecutor::execute(const MissionContext& context) {
 bool RosActionStepExecutor::dispatch(const core::FlightCommand& command, const std::string& id,
                                      Clock::time_point deadline) {
     return std::visit([&](const auto& step) {
-        return send_goal(*client_for(step), make_goal(step, id), deadline);
+        return send_goal(*client_for(step), make_goal(step, id), std::min(deadline, supervisor_.deadline()));
     }, command);
 }
 
@@ -119,26 +146,43 @@ bool RosActionStepExecutor::send_goal(rclcpp_action::Client<Action>& client, con
                                        Clock::time_point deadline) {
     if (Clock::now() >= deadline) return false;
     RCLCPP_INFO(node_->get_logger(), "Sending step '%s'", goal.task_id.c_str());
+    Json::Value action;
+    action["action_id"] = goal.task_id;
+    action["action"] = action_name(goal);
+    if constexpr (std::is_same_v<Action, TrackVelocity>) {
+        action["vx"] = goal.vx;
+        action["vy"] = goal.vy;
+        action["vz"] = goal.vz;
+        action["yaw_rate"] = goal.yaw_rate;
+        action["duration_sec"] = goal.duration_sec;
+    } else if constexpr (std::is_same_v<Action, HoldPosition>) {
+        action["stable_time_sec"] = goal.stable_time_sec;
+    }
+    supervisor_.event("executing", "ACTION_SENT", goal.task_id, action);
     auto response = client.async_send_goal(goal);
     if (!wait_until(node_, response, deadline)) {
-        RCLCPP_ERROR(node_->get_logger(), "Step '%s': failed to receive goal response", goal.task_id.c_str());
+        supervisor_.event("executing", "GOAL_TIMEOUT", goal.task_id, action);
         return false;
     }
 
     const auto handle = response.get();
     if (!handle) {
-        RCLCPP_ERROR(node_->get_logger(), "Step '%s': goal rejected", goal.task_id.c_str());
+        supervisor_.event("executing", "GOAL_REJECTED", goal.task_id, action);
         return false;
     }
 
     auto result = client.async_get_result(handle);
     if (!wait_until(node_, result, deadline)) {
         if (rclcpp::ok()) client.async_cancel_goal(handle);
-        RCLCPP_ERROR(node_->get_logger(), "Step '%s': failed to receive result", goal.task_id.c_str());
+        supervisor_.event("executing", "RESULT_TIMEOUT", goal.task_id, action);
         return false;
     }
     const auto& outcome = result.get();
     if (outcome.code != rclcpp_action::ResultCode::SUCCEEDED || !outcome.result || !outcome.result->success) {
+        action["status"] = static_cast<int>(outcome.code);
+        if (outcome.result) action["error_code"] = outcome.result->error_code;
+        supervisor_.event("executing", "ACTION_ERROR",
+                          outcome.result ? outcome.result->message : "Missing result", action);
         RCLCPP_ERROR(node_->get_logger(), "Step '%s' failed (action status %d, error code %u): %s",
                      goal.task_id.c_str(), static_cast<int>(outcome.code),
                      outcome.result ? static_cast<unsigned>(outcome.result->error_code) : 0u,
@@ -146,13 +190,21 @@ bool RosActionStepExecutor::send_goal(rclcpp_action::Client<Action>& client, con
         return false;
     }
 
-    RCLCPP_INFO(node_->get_logger(), "Step '%s' completed", goal.task_id.c_str());
+    supervisor_.event("executing", "ACTION_COMPLETED", goal.task_id, action);
+    return true;
+}
+
+bool RosActionStepExecutor::hold(const std::string& id, float stable_sec, Clock::time_point deadline) {
+    auto goal = goal_for_task<HoldPosition::Goal>(id);
+    goal.stable_time_sec = stable_sec;
+    if (!send_goal(*hold_, goal, deadline)) return false;
+    supervisor_.event("holding", "HOLD_CONFIRMED", id);
     return true;
 }
 
 bool RosActionStepExecutor::prepare_visual(const core::VisualStep& step) {
     using Op = core::VisualOperation;
-    const auto wait = std::chrono::seconds(5);
+
     if (!analyze_) {
         analyze_ = rclcpp_action::create_client<Analyze>(node_, "analyze_scene");
         camera_.frame = node_->declare_parameter<std::string>("vision.frame", "");
@@ -175,10 +227,11 @@ bool RosActionStepExecutor::prepare_visual(const core::VisualStep& step) {
         pose_frame_ = node_->declare_parameter<std::string>("vision.pose_frame", "startup_navigation");
         servo_.validate();
     }
-    if (step.operation == Op::Align || step.operation == Op::LandOn || step.operation == Op::Bypass) {
+    if (step.operation == Op::Align || step.operation == Op::LandOn ||
+        step.operation == Op::Bypass || step.operation == Op::FindAndHold) {
         camera_.validate();
     }
-    if (!analyze_->wait_for_action_server(wait)) return false;
+    if (!analyze_->wait_for_action_server(server_wait())) return false;
     if (step.operation == Op::Bypass) {
         if (!std::isfinite(ground_z_) || pose_frame_.empty()) {
             throw std::runtime_error("bypass requires vision.ground_z and vision.pose_frame");
@@ -190,15 +243,19 @@ bool RosActionStepExecutor::prepare_visual(const core::VisualStep& step) {
                     if (poses_.size() > 100) poses_.pop_front();
                 });
         }
-        return go_to_target_->wait_for_action_server(wait);
+        return go_to_target_->wait_for_action_server(server_wait());
+    }
+    if (step.operation == Op::FindAndHold) {
+        if (!hold_) hold_ = rclcpp_action::create_client<HoldPosition>(node_, "hold_position");
+        return track_velocity_->wait_for_action_server(server_wait()) && hold_->wait_for_action_server(server_wait());
     }
     if (step.operation == Op::Align || step.operation == Op::LandOn) {
-        return track_velocity_->wait_for_action_server(wait) &&
-               (step.operation != Op::LandOn || land_->wait_for_action_server(wait));
+        return track_velocity_->wait_for_action_server(server_wait()) &&
+               (step.operation != Op::LandOn || land_->wait_for_action_server(server_wait()));
     }
     for (const auto* branch : {&step.on_seen, &step.on_absent}) {
         for (const auto& command : *branch) {
-            if (!std::visit([&](const auto& c) { return client_for(c)->wait_for_action_server(wait); },
+            if (!std::visit([&](const auto& c) { return client_for(c)->wait_for_action_server(server_wait()); },
                             command)) return false;
         }
     }
@@ -250,6 +307,10 @@ core::SceneContext RosActionStepExecutor::observe(const core::VisualStep& step, 
             (!query.color.empty() && item.color != query.color)) continue;
         if (object.area >= query.min_area_px) scene.matches.push_back(object);
     }
+    Json::Value details;
+    details["matches"] = Json::UInt64(scene.matches.size());
+    details["stamp_ns"] = Json::Int64(scene.stamp_ns);
+    supervisor_.event("observing", "SCENE_ANALYZED", "analyze_scene", details);
     return scene;
 }
 
@@ -279,8 +340,9 @@ core::Target RosActionStepExecutor::pose_at(std::int64_t stamp) const {
 
 bool RosActionStepExecutor::execute_visual(const core::VisualStep& step, const std::string& id) {
     using Op = core::VisualOperation;
-    const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-        std::chrono::duration<double>(step.timeout_sec));
+    const auto deadline = std::min(supervisor_.deadline(), Clock::now() +
+        std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(step.timeout_sec)));
+    if (step.operation == Op::FindAndHold) return find_and_hold(step, id, deadline);
     std::int64_t after = node_->now().nanoseconds();
     auto scene = observe(step, after, deadline);
     RCLCPP_INFO(node_->get_logger(), "%s: %zu matches in %ux%u", id.c_str(), scene.matches.size(),
@@ -294,6 +356,24 @@ bool RosActionStepExecutor::execute_visual(const core::VisualStep& step, const s
         for (const auto& item : scene.matches) {
             ++columns[static_cast<unsigned>(3 * item.x / scene.width)];
         }
+        Json::Value observation;
+        observation["stamp_ns"] = Json::Int64(scene.stamp_ns);
+        observation["frame"] = scene.frame;
+        observation["width"] = scene.width;
+        observation["height"] = scene.height;
+        observation["count"] = Json::UInt64(scene.matches.size());
+        observation["objects"] = Json::arrayValue;
+        for (const auto& item : scene.matches) {
+            if (observation["objects"].size() == 64) break;
+            Json::Value detected;
+            detected["x"] = item.x;
+            detected["y"] = item.y;
+            detected["area_px"] = item.area;
+            for (auto edge : {item.left, item.top, item.right, item.bottom}) detected["bbox"].append(edge);
+            observation["objects"].append(detected);
+        }
+        observation["truncated"] = scene.matches.size() > observation["objects"].size();
+        supervisor_.event("observing", "INSPECTION_RESULT", id, observation);
         RCLCPP_INFO(node_->get_logger(), "left=%u center=%u right=%u", columns[0], columns[1], columns[2]);
         return true;
     }

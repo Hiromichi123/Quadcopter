@@ -1,0 +1,8 @@
+[
+  {
+    "kind": "subtask",
+    "skills": ["overview", "detail"],
+    "condition": "局部轮廓存在遮挡或可能合并",
+    "guidance": "核对同一位置的近景和全景。近景与全景有重合时不能将两次检测直接相加。"
+  }
+]

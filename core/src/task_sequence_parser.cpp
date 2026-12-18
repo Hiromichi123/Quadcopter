@@ -255,6 +255,10 @@ TaskStep parse_visual(const Json::Value& step, TaskPlatform) {
         if (side != "left" && side != "right") throw std::runtime_error("expected side left or right");
         result.pass_right = side == "right";
         result.clearance_m = read_positive(step, "clearance_m");
+    } else if (op == "find_and_hold") {
+        check_fields(step, {"action", "operation", "target"}, {"timeout_sec", "hold_sec"});
+        result.operation = VisualOperation::FindAndHold;
+        if (step.isMember("hold_sec")) result.hold_sec = read_positive(step, "hold_sec");
     } else if (op == "land_on") {
         check_fields(step, {"action", "operation", "target"}, {"timeout_sec", "land_timeout_sec"});
         result.operation = VisualOperation::LandOn;
@@ -267,6 +271,10 @@ TaskStep parse_visual(const Json::Value& step, TaskPlatform) {
     }
     result.target = parse_query(step["target"]);
     if (step.isMember("timeout_sec")) result.timeout_sec = read_positive(step, "timeout_sec");
+    if (result.operation == VisualOperation::FindAndHold &&
+        (result.hold_sec > 30 || result.hold_sec >= result.timeout_sec)) {
+        throw std::runtime_error("hold_sec must be <= 30 s and shorter than timeout_sec");
+    }
     if (result.timeout_sec > 300) throw std::runtime_error("vision timeout exceeds 300 s");
     return result;
 }

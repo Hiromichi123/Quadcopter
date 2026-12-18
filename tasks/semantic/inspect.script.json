@@ -1,0 +1,6 @@
+[
+  {"role":"executor","decision":{"tool":"observe","skill":"camera"}},
+  {"role":"executor","decision":{"tool":"observe","skill":"camera"}},
+  {"role":"executor","decision":{"tool":"observe","skill":"camera"}},
+  {"role":"executor","decision":{"tool":"submit","output":"count","value":2,"refs":["e1","e3"]}}
+]

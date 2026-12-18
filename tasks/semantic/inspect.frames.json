@@ -1,0 +1,7 @@
+{
+  "camera": [
+    {"frame":"down","stamp_ns":100,"count":2},
+    {"frame":"down","stamp_ns":200,"count":1},
+    {"frame":"down","stamp_ns":300,"count":2}
+  ]
+}

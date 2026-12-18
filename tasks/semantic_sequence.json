@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "id": "predeclared_sequence",
+  "objective": "完成事先指定的一次检查并记录设备回执。",
+  "skills": {
+    "inspection_once": {"description": "执行已审定的完整 v1 检查任务，仅一次", "sequence": "vision_inspect.json"}
+  },
+  "outputs": {
+    "inspection_receipt": {"description": "C++ 执行器的检查完成回执", "type": "receipt", "sources": ["inspection_once"]}
+  }
+}

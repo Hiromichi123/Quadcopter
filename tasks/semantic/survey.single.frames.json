@@ -1,0 +1,19 @@
+{
+  "overview": [
+    {
+      "frame": "field", "stamp_ns": 100,
+      "regions": "A 的地面 x < 100，B 的地面 x >= 100。可见全部场地。",
+      "detections": [
+        {"center_x": 28, "appearance": "一只白色动物，轮廓清晰"},
+        {"center_x": 99, "appearance": "边界附近一个连在一起的深色轮廓，有遮挡，数量不确定"}
+      ]
+    }
+  ],
+  "detail": [
+    {
+      "frame": "field", "stamp_ns": 200,
+      "coverage": "只包含首帧的深色轮廓",
+      "observations": "单个完整动物及其投影。地面中心 x 为 96。"
+    }
+  ]
+}

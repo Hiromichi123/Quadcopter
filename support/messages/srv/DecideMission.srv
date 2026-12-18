@@ -1,0 +1,9 @@
+# The JSON schema is generated for this request and candidate snapshot only.
+string request_id
+string context_json
+string schema_json
+uint32 timeout_ms
+---
+string request_id
+string decision_json
+string error

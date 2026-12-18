@@ -29,4 +29,6 @@
 
 `load_task_sequence(path)` 读取文件，`parse_task_sequence(stream)` 读取流。CMake 消费者使用 `find_package(core REQUIRED)` 并链接 `core::task_sequence`。接口头和数据模型只依赖标准库，解析库使用 JsonCpp。
 
+`vision.find_and_hold` 使用原有目标筛选字段。可选的 `hold_sec` 默认为 1 秒，要求大于 0、不超过 30 秒并短于 `timeout_sec`。运行时需要设备端实现 `hold_position`。Agent 策略由 ROS 参数配置，见[示例与验证](../../../support/doc/MISSION_AGENT.md)。
+
 已有的 `{"mission_id": "...", "steps": [...]}` 飞行文件仍可读取，支持原有四种飞行动作。旧 Web 的 `name/type/confirm` 配置需要按新版示例转换。当前飞行执行器使用共用解析器，C++ 版本支持原有四种飞行动作和 v1 的 `vision` 扩展。差速轮、四足狗、通用等待和视觉步骤已定义解析能力。新增动作时增加步骤类型和解析注册项，再由相应平台实现执行能力。

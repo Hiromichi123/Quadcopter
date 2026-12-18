@@ -115,6 +115,7 @@ function dispose(group) {
   const geometries = new Set();
   group.traverse(object => {
     if (object.geometry) geometries.add(object.geometry);
+    object.material?.map?.dispose();
     object.material?.dispose();
   });
   geometries.forEach(item => item.dispose());
@@ -228,10 +229,20 @@ export class GazeboScene {
       if (!g || g.type === 'EMPTY' || visual.visible === false) return;
       const key = JSON.stringify(g);
       if (!cache.has(key)) cache.set(key, geometry(g, assetUrl));
-      pending.push(cache.get(key).then(shape => {
+      pending.push(cache.get(key).then(async shape => {
+        let print;
+        const script = visual.material?.script?.name;
+        if (!collision && g.plane && script?.startsWith('NUEDC/')) {
+          print = await new THREE.TextureLoader().loadAsync('/api/gazebo/nuedc/' +
+            encodeURIComponent(script.slice(6)));
+          print.colorSpace = THREE.SRGBColorSpace;
+          print.anisotropy = 8;
+        }
         const mesh = collision && g.plane
           ? new THREE.LineSegments(new THREE.EdgesGeometry(shape), new THREE.LineBasicMaterial({color:0xff6430}))
-          : new THREE.Mesh(shape, material(visual, collision));
+          : new THREE.Mesh(shape, print
+            ? new THREE.MeshStandardMaterial({map:print, roughness:.95, side:THREE.DoubleSide})
+            : material(visual, collision));
         transform(mesh, visual.pose);
         const size = g.box?.size;
         const slab = size && Math.min(size.x, size.y) > 20 && size.z < 0.5;

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "task_id": "find_yellow_circle",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "vision",
+      "operation": "find_and_hold",
+      "target": {
+        "color": "yellow",
+        "shape": "circle",
+        "select": "unique"
+      },
+      "hold_sec": 1,
+      "timeout_sec": 30
+    }
+  ]
+}

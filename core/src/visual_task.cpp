@@ -97,6 +97,19 @@ double VisualServo::Axis::update(double error, double dt, const ServoConfig& con
     return std::clamp(raw, -config.max_speed, config.max_speed);
 }
 
+const Instance* associate_target(const Instance& previous, const SceneContext& scene, double max_jump) {
+    const Instance* current = nullptr;
+    for (const auto& item : scene.matches) {
+        const double distance = std::hypot((item.x - previous.x) / scene.width,
+                                           (item.y - previous.y) / scene.height);
+        const double ratio = double(item.area) / previous.area;
+        if (distance > max_jump || ratio < 0.5 || ratio > 2) continue;
+        if (current) throw std::runtime_error("ambiguous target association");
+        current = &item;
+    }
+    return current;
+}
+
 std::optional<TrackVelocityStep> VisualServo::update(const SceneContext& scene) {
     if (scene.frame != camera_.frame || scene.width != unsigned(camera_.width) ||
         scene.height != unsigned(camera_.height) || scene.stamp_ns <= stamp_) {
@@ -104,21 +117,9 @@ std::optional<TrackVelocityStep> VisualServo::update(const SceneContext& scene) 
     }
     const double dt = last_ ? (scene.stamp_ns - stamp_) * 1e-9 : 0;
     if (dt > config_.max_age_sec + config_.pulse_sec) throw std::runtime_error("tracking gap too long");
-    const Instance* current = nullptr;
-    if (!last_) {
-        current = &select_target(scene, selector_);
-    } else {
-        // Associate with the previous mask, never re-rank by left/right after movement.
-        for (const auto& item : scene.matches) {
-            const double distance = std::hypot((item.x - last_->x) / scene.width,
-                                               (item.y - last_->y) / scene.height);
-            const double area_ratio = double(item.area) / last_->area;
-            if (distance > config_.max_jump || area_ratio < 0.5 || area_ratio > 2) continue;
-            if (current) throw std::runtime_error("ambiguous target association");
-            current = &item;
-        }
-        if (!current) throw std::runtime_error("tracked instance lost");
-    }
+    const auto* current = last_ ? associate_target(*last_, scene, config_.max_jump)
+                                : &select_target(scene, selector_);
+    if (!current) throw std::runtime_error("tracked instance lost");
     last_ = *current;
     stamp_ = scene.stamp_ns;
     const double forward = (camera_.cy - current->y) / camera_.fy;

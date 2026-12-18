@@ -1,0 +1,95 @@
+{
+  "qr": {
+    "A1": 16,
+    "A2": 6,
+    "A3": 19,
+    "A4": 10,
+    "A5": 7,
+    "A6": 14,
+    "B1": 9,
+    "B2": 8,
+    "B3": 24,
+    "B4": 23,
+    "B5": 20,
+    "B6": 18,
+    "C1": 12,
+    "C2": 21,
+    "C3": 4,
+    "C4": 5,
+    "C5": 15,
+    "C6": 13,
+    "D1": 1,
+    "D2": 2,
+    "D3": 11,
+    "D4": 3,
+    "D5": 17,
+    "D6": 22
+  },
+  "blocked": [
+    "A3B3",
+    "A4B3",
+    "A5B3"
+  ],
+  "animals": [
+    {
+      "species": "elephant",
+      "x_mm": 1500,
+      "y_mm": 3500,
+      "clockwise_deg": -36
+    },
+    {
+      "species": "elephant",
+      "x_mm": 2500,
+      "y_mm": 3500,
+      "clockwise_deg": 48
+    },
+    {
+      "species": "wolf",
+      "x_mm": 1440,
+      "y_mm": 2555,
+      "clockwise_deg": -25
+    },
+    {
+      "species": "wolf",
+      "x_mm": 1550,
+      "y_mm": 2415,
+      "clockwise_deg": -32
+    },
+    {
+      "species": "tiger",
+      "x_mm": 500,
+      "y_mm": 1500,
+      "clockwise_deg": 21
+    },
+    {
+      "species": "tiger",
+      "x_mm": 3500,
+      "y_mm": 1500,
+      "clockwise_deg": -30
+    },
+    {
+      "species": "monkey",
+      "x_mm": 3960,
+      "y_mm": 2990,
+      "clockwise_deg": -12
+    },
+    {
+      "species": "peacock",
+      "x_mm": 2500,
+      "y_mm": 500,
+      "clockwise_deg": 6
+    },
+    {
+      "species": "peacock",
+      "x_mm": 2850,
+      "y_mm": 2090,
+      "clockwise_deg": 38
+    },
+    {
+      "species": "monkey",
+      "x_mm": 3160,
+      "y_mm": 2080,
+      "clockwise_deg": -14
+    }
+  ]
+}

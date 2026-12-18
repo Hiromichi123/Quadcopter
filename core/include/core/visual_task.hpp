@@ -31,6 +31,9 @@ Instance measure_mask(const std::vector<std::uint32_t>& runs, unsigned width, un
 
 const Instance& select_target(const SceneContext& scene, Selection selector);
 
+// Returns nullptr on loss. Multiple plausible associations fail closed.
+const Instance* associate_target(const Instance& previous, const SceneContext& scene, double max_jump);
+
 class VisualServo {
 public:
     VisualServo(CameraModel camera, ServoConfig config, Selection selector, bool landing);

@@ -75,7 +75,7 @@ struct DetectRegionStep {
 
 using FlightCommand = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep>;
 
-enum class VisualOperation { Inspect, IfSeen, Align, LandOn, Bypass };
+enum class VisualOperation { Inspect, IfSeen, Align, LandOn, Bypass, FindAndHold };
 enum class Selection { Unique, Leftmost, Rightmost, Largest, NearestCenter };
 
 struct VisualQuery {
@@ -95,6 +95,7 @@ struct VisualStep {
     float land_timeout_sec{30};
     float clearance_m{};
     bool pass_right{};
+    float hold_sec{1};
 };
 
 using TaskStep = std::variant<TakeoffStep, GoToTargetStep, TrackVelocityStep, LandStep,

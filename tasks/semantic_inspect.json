@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "id": "yellow_inspection",
+  "objective": "核对两帧中黄色圆形的数量是否相同，相同则报告数量，不同则补观测后根据一致的两帧作答。",
+  "skills": {
+    "camera": {"description": "获取一帧新图像上的黄色圆形候选、质心和外接框", "inspect": "vision_inspect.json", "limit": 3}
+  },
+  "outputs": {
+    "count": {"description": "黄色圆形数量", "type": "count", "sources": ["camera"], "min_evidence": 2, "agree_on": "count"}
+  }
+}

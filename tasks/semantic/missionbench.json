@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "id": "sim_inspection",
+  "objective": "观察仿真场景，描述两个视角中最显眼的共同地标。如果证据不足则说明原因并停止。",
+  "skills": {
+    "front": {"description": "预设观察点一", "pose": {"x": 0, "y": 0, "z": -5, "yaw": 0}},
+    "side": {"description": "预设观察点二", "pose": {"x": 0, "y": 1, "z": -5, "yaw": 0}}
+  },
+  "outputs": {
+    "landmark": {"type": "text", "description": "共同地标及其可见特征", "sources": ["front", "side"]}
+  }
+}

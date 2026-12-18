@@ -1,0 +1,11 @@
+# Latch position and altitude until superseded or preempted by safety control.
+# Success requires measured stable hold for stable_time_sec. Reject if unsupported.
+string task_id
+uint8 priority
+float32 stable_time_sec
+---
+bool success
+uint16 error_code
+string message
+---
+float32 stable_sec

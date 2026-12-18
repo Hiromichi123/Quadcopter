@@ -445,6 +445,12 @@ class Handler(SimpleHTTPRequestHandler):
         route = path[len("/api/gazebo/"):]
         session = service.session
         try:
+            if route.startswith("nuedc/"):
+                name = route[len("nuedc/"):]
+                if name not in {"habitat", "platform", "circuit", "rack_A", "rack_B", "rack_C", "rack_D"}:
+                    return self.send_error(404)
+                path = HERE / "models/nuedc/materials/textures" / (name + ".png")
+                return self.reply(path.read_bytes(), "image/png")
             if route == "catalog":
                 return self.reply(service.scan())
             if route == "status":

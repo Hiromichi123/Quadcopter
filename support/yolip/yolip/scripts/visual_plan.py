@@ -11,8 +11,9 @@ COLORS = {"黄色": "yellow", "红色": "red", "绿色": "green", "蓝色": "blu
 SHAPES = {"圆形": "circle", "圆": "circle", "矩形": "rectangle", "方形": "rectangle", "物体": ""}
 SELECTORS = {"最右侧": "rightmost", "最右边": "rightmost", "最左侧": "leftmost",
              "最左边": "leftmost", "最大": "largest", "最居中": "nearest_center", "": "unique"}
-OPS = ("inspect", "align", "land_on", "bypass", "if_seen")
+OPS = ("find_and_hold", "inspect", "align", "land_on", "bypass", "if_seen")
 PATTERNS = (
+    ("find_and_hold", r"(?:找到|寻找)(.+?)(?:并|后)(?:在其上方)?悬停"),
     ("inspect", r"(?:统计|分析|查看)(.+?)(?:的)?(?:数量和分布|数量|分布)?"),
     ("align", r"(?:对准|跟踪|追踪)(.+)"),
     ("land_on", r"在(.+?)(?:的)?(?:上方|上面)(?:进行)?(?:降落|着陆)"),
@@ -49,13 +50,13 @@ def extract(text):
         if op == "if_seen":
             intent["then"] = "land" if matched[2] == "降落" else "hold"
         return intent
-    raise ValueError("指令未匹配，支持统计、对准、从左或右绕行、看到后悬停或降落、在目标上方降落")
+    raise ValueError("指令未匹配，支持找到目标并悬停、统计、对准、从左或右绕行、看到后悬停或降落、在目标上方降落")
 
 
 def extract_qwen(text, url, model):
     prompt = (
         '将下列中文任务提取为一个 JSON 对象。只输出 JSON。仅允许一个动作。'
-        'operation 必填，取 inspect(统计分布)、align、land_on、bypass、if_seen。'
+        'operation 必填，取 inspect(统计分布)、find_and_hold(找到并悬停)、align、land_on、bypass、if_seen。'
         '目标字段至少一个，color 可选 yellow/red/green/blue，shape 可选 circle/rectangle，'
         'label 可选中文物体名称。select 可选 unique/rightmost/leftmost/largest/nearest_center。'
         '仅 bypass 必填 side 为 right 或 left，仅 if_seen 必填 then 为 hold 或 land。'

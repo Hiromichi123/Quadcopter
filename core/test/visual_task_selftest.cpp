@@ -28,6 +28,12 @@ core::TaskSequence parse(const std::string& step) {
 
 int main() {
     using namespace core;
+    const auto hold = parse(R"({"action":"vision","operation":"find_and_hold","target":{"color":"yellow","shape":"circle"},"hold_sec":2})");
+    const auto& step = std::get<VisualStep>(hold.steps.front());
+    check(step.operation == VisualOperation::FindAndHold && step.hold_sec == 2, "find and hold");
+    rejects([] { parse(R"({"action":"vision","operation":"find_and_hold","target":{"color":"yellow"},"hold_sec":0})"); });
+    rejects([] { parse(R"({"action":"vision","operation":"find_and_hold","target":{"color":"yellow"},"hold_sec":4,"timeout_sec":4})"); });
+    rejects([] { parse(R"({"action":"vision","operation":"find_and_hold","target":{"color":"yellow"},"vx":1})"); });
     auto branch = parse(R"({"action":"vision","operation":"if_seen","target":{"label":"marker"},
         "then":[{"action":"land","timeout_sec":20}],"else":[{"action":"takeoff","target_altitude":1,"timeout_sec":10}]})");
     const auto& decision = std::get<VisualStep>(branch.steps.front());

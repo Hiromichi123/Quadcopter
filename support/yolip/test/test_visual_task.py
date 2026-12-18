@@ -46,6 +46,11 @@ class VisualTaskTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 head(self.image, [self.image[:, :, 1] > 0], "标志")
 
+    def test_find_and_hold(self):
+        step = compile_task(extract("找到黄色圆形并悬停"))["steps"][0]
+        self.assertEqual(step["operation"], "find_and_hold")
+        self.assertEqual(step["target"], dict(color="yellow", shape="circle", select="unique"))
+
     def test_intent_allowlist(self):
         task = compile_task(extract("在画面里最右侧的黄色圆形上方降落"))
         step = task["steps"][0]

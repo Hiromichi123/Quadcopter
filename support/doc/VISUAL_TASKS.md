@@ -56,6 +56,7 @@ ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
 | --- | --- | --- |
 | 统计画面里黄色圆形的数量和分布 | `tasks/vision_inspect.json` | 打印单帧数量、中心、面积、包围框和左中右分布 |
 | 看到黄色圆形就悬停 | `tasks/vision_branch.json` | 命中后下发 1 秒零速度请求，未命中则继续 |
+| 找到黄色圆形并悬停 | [tasks/vision_find_hold.json](../../tasks/vision_find_hold.json) | 选择、对准、确认悬停，可选[歧义决策和丢失重规划](MISSION_AGENT.md) |
 | 对准最右侧的黄色圆形 | `tasks/vision_align.json` | 反复取新帧做水平 PID 对准，稳定后结束 |
 | 从黄色物体的右边绕行 | `tasks/vision_bypass.json` | 从地面标记右侧经过，再回到原前进轴线 |
 | 在画面里最右侧的黄色圆形上方降落 | `tasks/vision_land.json` | 对准确认后请求降落 |
@@ -187,7 +188,7 @@ ros2 run yolip scene_analyzer --ros-args \
 
 ### 参数与时间约束
 
-对准、降落和绕行要求显式配置相机参数。以下是模拟测试使用的数值，实际设备应填入对应分辨率的标定结果。将 YAML 保存为参数文件并通过 `--ros-args --params-file` 加载。
+对准、寻找并悬停、降落和绕行要求显式配置相机参数。以下是模拟测试使用的数值，实际设备应填入对应分辨率的标定结果。将 YAML 保存为参数文件并通过 `--ros-args --params-file` 加载。
 
 ```yaml
 mission_runner:

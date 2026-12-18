@@ -1,0 +1,112 @@
+material NUEDC/circuit
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture circuit.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/habitat
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture habitat.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/platform
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture platform.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/rack_A
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture rack_A.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/rack_B
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture rack_B.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/rack_C
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture rack_C.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/rack_D
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture rack_D.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}

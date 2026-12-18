@@ -8,6 +8,7 @@ class IStepExecutor {
 public:
     virtual ~IStepExecutor() = default;
 
+    virtual void step_completed() {}
     virtual bool prepare(const MissionContext& context) = 0;
     virtual bool execute(const MissionContext& context) = 0;
 };
@@ -21,6 +22,7 @@ inline bool run_mission(MissionContext& context, IStepExecutor& executor) {
             return false;
         }
         context.advance();
+        executor.step_completed();
     }
     return true;
 }

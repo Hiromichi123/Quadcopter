@@ -1,0 +1,10 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.6",
+    "Category": "Simulation",
+    "Description": "Static competition fields, metre source / centimetre editor",
+    "Plugins": [
+        {"Name":"PythonScriptPlugin","Enabled":true},
+        {"Name":"EditorScriptingUtilities","Enabled":true}
+    ]
+}

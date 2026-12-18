@@ -21,6 +21,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Vision.msg"
   "msg/RegionDetection.msg"
   "msg/Segment.msg"
+  "msg/MissionStatus.msg"
+  "srv/DecideMission.srv"
+  "action/HoldPosition.action"
   "action/AnalyzeScene.action"
   "action/DetectRegion.action"
   "action/Takeoff.action"
@@ -35,6 +38,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 )
 ament_export_dependencies(rosidl_default_runtime)
 
-install(DIRECTORY msg action DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY msg action srv DESTINATION share/${PROJECT_NAME})
 
 ament_package()

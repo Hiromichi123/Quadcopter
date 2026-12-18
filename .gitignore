@@ -28,3 +28,28 @@ __pycache__/
 # Python environments and test caches
 .venv/
 .pytest_cache/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local inference credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Planner runs and unreviewed training exports. Keep shared task fixtures in tasks/.
+mission_history/
+planner_history/
+*.jsonl
+memory.draft.json
+/evaluation/runs/
+/evaluation/results/
+
+# Local simulation recordings and raw competition downloads
+/simulation/recordings/
+/support/optional/jxg_web_server/simulation/nuedc/raw/
+*.bag
+*.mcap

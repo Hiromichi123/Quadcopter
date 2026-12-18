@@ -1,14 +1,16 @@
 <h1 align="center">Quadcopter</h1>
-<p align="center"><strong>Describe a mission in JSON, run it through ROS 2 Actions, and use visual feedback to choose the next move.</strong></p>
+<p align="center"><strong>Describe goals in JSON, adapt the plan to observations, and execute through C++ and ROS 2 Actions.</strong></p>
 <p align="center">
   <a href="README.md">简体中文</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="#adaptive-planning">Adaptive planning</a> ·
   <a href="#vision-tasks">Vision tasks</a> ·
+  <a href="#competition-fields">Competition fields</a> ·
   <a href="#simulation-and-web-console">Simulation and web console</a> ·
   <a href="#development">Development</a>
 </p>
 
-[![JXG Web showing the warehouse, aisle camera and lighting controls](support/doc/images/gazebo/console.png)](support/optional/jxg_web_server/README.md)
+[![Static layouts from left to right, 2024 inventory, 2025 survey and 2026 coordination](support/doc/images/nuedc-fields.png)](support/optional/jxg_web_server/simulation/nuedc/README.md)
 
 **Ubuntu 22.04 · ROS 2 Humble · C++17 · Python 3.10**
 
@@ -40,6 +42,26 @@ ros2 run mission_runner mission_runner tasks/example_flight.json
 
 </details>
 
+## Adaptive planning
+
+**v1 describes an ordered sequence of steps.** Use it for known routes and actions. **v2 describes goals, available skills and required outputs.** The executor can request more observations or ask the planner to split remaining work. Both roles can share a model or use separate endpoints. The ROS backend runs only predeclared v1 plans validated by C++.
+
+The [two-region survey](tasks/semantic/survey.json) resolves a merged detection near a boundary using a closer observation. This offline example needs Python 3.10 and `jsonschema`. It requires no ROS installation, model or hardware.
+
+```bash
+export PYTHONPATH="$PWD/mission_planner${PYTHONPATH:+:$PYTHONPATH}"
+S=tasks/semantic
+RUN=$(mktemp -d)
+python3 -m mission_planner run "$S/survey.json" \
+  --fixture "$S/survey.frames.json" --script "$S/survey.script.json" \
+  --trace "$RUN/survey.jsonl"
+python3 -m mission_planner replay "$RUN/survey.jsonl" --truth "$S/survey.truth.json"
+```
+
+Replay should yield **2 animals in A and 1 in B**. The scripted decisions exercise the workflow. To evaluate a model, omit `--script` and vary the close-up observation as described in the test guide.
+
+[Planner and v2 schema](mission_planner/README.md) · [Test guide](support/doc/ADAPTIVE_PLANNER_TESTS.md) · [Model comparison](evaluation/compare_planners.py) · [2027 roadmap](support/doc/NUEDC_2027_PLAN.md)
+
 ## Vision tasks
 
 For a request to land over the rightmost yellow circle, the runner first filters instances by color and shape. It compares mask centroids, associates the selected target across frames, and requests landing once alignment is stable.
@@ -48,6 +70,7 @@ For a request to land over the rightmost yellow circle, the runner first filters
 | --- | --- | --- |
 | [Inspect](tasks/vision_inspect.json) | How many yellow circles are visible? | Report counts, pixel coordinates and distribution across the frame |
 | [Branch](tasks/vision_branch.json) | Is the target visible? | Request a one-second hold on a match, otherwise continue |
+| [Find and hold](tasks/vision_find_hold.json) | Is there one target, a choice, or a tracking loss? | C++ handles alignment and confirmed hold. [Optional agent and A/B/C tests](support/doc/MISSION_AGENT.md) |
 | [Align](tasks/vision_align.json) | How far is the target from the principal point? | Apply horizontal PID corrections across frames |
 | [Bypass](tasks/vision_bypass.json) | Where is the right edge of the ground marker? | Project its bounds and generate three local waypoints |
 | [Land](tasks/vision_land.json) | Has the same target stayed centered? | Check mask coverage and request landing |
@@ -63,7 +86,21 @@ ros2 run mission_runner mission_runner --validate /tmp/quad_plan.json
 
 Execution requires `scene_analyzer` and a camera stream. Alignment, landing and bypass require a calibrated downward-facing camera. Bypass also needs synchronized poses and the ground elevation. The projection assumes a flat marker. The device controller handles 3D collision avoidance. [Vision task guide](support/doc/VISUAL_TASKS.md) · [Models and perception nodes](support/yolip/README.md)
 
+## Competition fields
+
+| Year | Gazebo world | Layout and starting position |
+| --- | --- | --- |
+| 2024 D | [Inventory](support/optional/jxg_web_server/simulation/worlds/nuedc_2024.world) | 5 × 4 m, two double-sided racks, 24 QR codes, aircraft on the black square |
+| 2025 H | [Wildlife survey](support/optional/jxg_web_server/simulation/worlds/nuedc_2025.world) | 5 × 4 m, 9 × 7 grid, five species, aircraft on the red circle in A9B1 |
+| 2026 D | [Air–ground coordination](support/optional/jxg_web_server/simulation/worlds/nuedc_2026.world) | 4 × 5 m, aircraft at H and front edge of the cart on line A |
+
+Search for `nuedc` in the simulation console below. The repository includes Gazebo worlds, textures and an [Unreal Engine 5.6 project template](support/optional/jxg_web_server/simulation/nuedc/unreal/). Aircraft and carts are static. The MissionBench adapter requires a separate simulation service.
+
+[Coordinates and build instructions](support/optional/jxg_web_server/simulation/nuedc/README.md) · [Fixed draw](support/optional/jxg_web_server/simulation/nuedc/draw.json) · [MissionBench sample](tasks/semantic/missionbench.json)
+
 ## Simulation and web console
+
+[![JXG Web showing the warehouse, aisle camera and lighting controls](support/doc/images/gazebo/console.png)](support/optional/jxg_web_server/README.md)
 
 | Warehouse exterior | Shelf layout |
 | :---: | :---: |
@@ -96,7 +133,10 @@ Live features require the separately built C++ HTTP/WebSocket gateway. The missi
 
 ```mermaid
 flowchart LR
-    A["Task JSON"] --> B["core · Parse and validate"]
+    V["v2 goals and required outputs"] --> P["mission_planner · Split as needed"]
+    P -->|"Select registered skill"| A["v1 task JSON"]
+    C -->|"Receipts and evidence"| P
+    A --> B["core · Parse and validate"]
     B --> C["mission_runner"]
     C -->|"Flight Action"| D["Device controller"]
     E["Camera"] --> F["yolip · Scene analysis"]
@@ -108,6 +148,7 @@ flowchart LR
 | Module | Responsibility |
 | --- | --- |
 | [core](core/) | C++17 data contexts, task parsing, waypoint control, local planning and recovery |
+| [mission_planner](mission_planner/) | Task trees, evidence checks, model selection, memory and replay |
 | [mission_runner](mission_runner/README.md) | Task progress, Action preflight, vision decisions and result handling |
 | [messages](support/messages/) | Flight Actions, region detection, scene analysis and instance masks |
 | [ros2_tools](support/ros2_tools/NAVIGATION.md) | Localization, point cloud and odometry alignment, obstacle maps and velocity checks |
@@ -125,12 +166,15 @@ target_link_libraries(my_target PRIVATE core::core core::task_sequence)
 Use `colcon list` to inspect package discovery and `--symlink-install` when editing launch files or Python code. RealSense cameras require the matching SDK. Install the dependencies for the selected packages before running the tests.
 
 ```bash
-colcon build --packages-up-to mission_runner yolip ros2_tools
+colcon build --packages-up-to mission_planner yolip ros2_tools
 source install/setup.bash
 colcon test --packages-select core ros2_tools
 colcon test-result --verbose
 python3 -m unittest discover -s support/yolip/test -v
 python3 mission_runner/test/visual_integration.py
+python3 -m unittest discover -s mission_planner/test -v
+python3 -m unittest discover -s mission_runner/test -v
+python3 mission_runner/test/agent_integration.py
 ```
 
 The integration test uses synthetic camera frames, mock poses and simulated flight controls. It requires ROS 2 discovery across processes.

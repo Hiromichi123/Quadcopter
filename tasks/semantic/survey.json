@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "boundary_survey",
+  "objective": "调查相邻 A、B 地块中各有多少只动物，按地面个体中心所在区域归属。",
+  "requirements": [
+    "同一个体只计一次，首帧可能有跨界或合并检测。",
+    "如果无法区分，停止并说明尚未解决的问题。"
+  ],
+  "skills": {
+    "overview": {"description": "查看两块地的整体分布与地面边界", "feed": true},
+    "detail": {"description": "查看边界附近的近景与地面投影", "feed": true, "limit": 2}
+  },
+  "outputs": {
+    "A": {"type": "count", "description": "A 地块的个体数", "sources": ["overview"]},
+    "B": {"type": "count", "description": "B 地块的个体数", "sources": ["overview"]}
+  },
+  "budget": {"depth": 3, "nodes": 10, "decisions": 16, "calls": 3, "seconds": 120}
+}

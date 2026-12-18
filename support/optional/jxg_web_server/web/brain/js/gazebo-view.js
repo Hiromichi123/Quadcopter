@@ -76,6 +76,11 @@ function filter(kind) {
   const initial = kind === 'model' ? list.find(key => key.includes('/block/')) : list[0];
   fill(select, list, select.value || initial, key => {
     const label = key.slice(key.indexOf('/') + 1);
+    if (kind === 'world' && key.startsWith('0/nuedc_')) {
+      const titles = {'nuedc_2024.world':'立体货架盘点', 'nuedc_2025.world':'野生动物巡查',
+        'nuedc_2026.world':'陆空协同'};
+      if (titles[label]) return label + ' · ' + titles[label];
+    }
     if (kind !== 'world' || label !== 'warehouse.world') return label;
     if (key === '0/warehouse.world') return label + ' · 拱顶仓库 / 4 × 20 m';
     return label + ' · ' + catalog.worldDirs[key.split('/')[0]].split('/').at(-2);

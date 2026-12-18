@@ -1,0 +1,13 @@
+[
+  {"role":"executor","decision":{"tool":"observe","skill":"overview"}},
+  {"role":"executor","decision":{"tool":"decompose","reason":"需辨别边界处的个体及归属，再分别统计。"}},
+  {"role":"planner","decision":{"tool":"split","children":[
+    {"objective":"结合全景和局部近景确认深色轮廓对应的个体","outputs":[]},
+    {"objective":"汇总 A 地块个体","outputs":["A"]},
+    {"objective":"汇总 B 地块个体","outputs":["B"]}
+  ]}},
+  {"role":"executor","decision":{"tool":"observe","skill":"detail"}},
+  {"role":"executor","decision":{"tool":"note","value":"近景对应一个深色连通区域，含两个个体，分别位于边界两侧。","refs":["e1","e2"]}},
+  {"role":"executor","decision":{"tool":"submit","output":"A","value":2,"refs":["e1","e2"]}},
+  {"role":"executor","decision":{"tool":"submit","output":"B","value":1,"refs":["e1","e2"]}}
+]
