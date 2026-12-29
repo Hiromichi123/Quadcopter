@@ -1,0 +1,34 @@
+#!/bin/bash
+set -eo pipefail
+here="$(dirname "$(readlink -f "$0")")"
+if [[ "$1" != __clean || "$QUAD_BENCH_ENV" != 1 ]]; then
+    exec env -i HOME="$HOME" USER="$(id -un)" LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin \
+        QUAD_BENCH_ENV=1 "$here/bench" __clean "$@"
+fi
+shift
+umask 077
+root="$HOME/quad-bench"
+mkdir -p "$root/runs"
+export BENCH_CALLER_DIR="$PWD"
+cd "$root"
+repo="$(cd "$here/../../.." && pwd)"
+export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=64 PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MAKEFLAGS=-j3
+if [[ "$1" == selftest ]]; then export ROS_DOMAIN_ID=65; fi
+source /opt/ros/humble/setup.bash
+for ws in "$HOME"/utils/{mavros_ws,ws_livox,slam} "$repo"; do
+    source "$ws/install/local_setup.bash"
+done
+if [[ "$1" == build ]]; then
+    exec 9>"$root/active.lock"
+    flock -n 9 || exit 1
+    cmake -S "$here" -B "$root/build/bench" -DCMAKE_BUILD_TYPE=Release
+    exec cmake --build "$root/build/bench" -j2
+fi
+if [[ "$1" == test ]]; then
+    exec 9>"$root/active.lock"
+    flock -n 9 || exit 1
+    export ROS_DOMAIN_ID=66
+    exec /usr/bin/python3 -Bu "$here/test_bench.py"
+fi
+exec /usr/bin/python3 -Bu "$here/main.py" "$@"

@@ -1,4 +1,4 @@
-import { download } from './gazebo-presets.js';
+import { download } from './gazebo-presets.js?v=atmo2';
 
 // Store unmodified PNGs and metadata in a portable tar, without extra packages.
 function archive(files) {

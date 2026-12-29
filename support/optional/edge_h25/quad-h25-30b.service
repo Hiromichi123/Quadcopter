@@ -1,0 +1,15 @@
+[Unit]
+Description=Jetson H25 Qwen3-VL 30B A3B (Q4_K_M, 8192)
+ConditionPathExists=%h/quad-edge/models/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf
+ConditionPathExists=%h/quad-edge/models/mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf
+
+[Service]
+Type=simple
+WorkingDirectory=%h/quad-edge
+ExecStart=%h/ros2/quadcopter/support/optional/edge_h25/model.sh 30b
+MemoryAccounting=yes
+MemoryHigh=23G
+MemoryMax=25G
+MemorySwapMax=0
+StandardOutput=append:%h/quad-edge/logs/model-30b.log
+StandardError=append:%h/quad-edge/logs/model-30b.log

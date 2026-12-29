@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Lighting } from './gazebo-lighting.js';
+import { Lighting } from './gazebo-lighting.js?v=atmo2';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const vector = v => new THREE.Vector3(v?.x ?? 0, v?.y ?? 0, v?.z ?? 0);
@@ -114,6 +114,7 @@ async function geometry(g, url) {
 function dispose(group) {
   const geometries = new Set();
   group.traverse(object => {
+    if (object.isInstancedMesh) object.dispose();
     if (object.geometry) geometries.add(object.geometry);
     object.material?.map?.dispose();
     object.material?.dispose();
@@ -136,6 +137,44 @@ function sensorCamera(mount, spec) {
   const scale = Math.min(1,1920/w,1080/h);
   camera.userData = {width:Math.max(1,Math.round(w*scale)),height:Math.max(1,Math.round(h*scale)),hfov};
   return camera;
+}
+
+// Display the pointer separately from the aircraft bounding box and sensor images.
+function laserPointer(aircraft, modelsOffset) {
+  const pointer = new THREE.Group();
+  const red = new THREE.MeshBasicMaterial({color:0xff1627, toneMapped:false});
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.0025,.0025,1,8).rotateX(Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0xff2634, transparent:true, opacity:.7, depthWrite:false}));
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(.014,32),red);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.028,.034,40),red);
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(.038,32),
+    new THREE.MeshBasicMaterial({color:0xff0010, transparent:true, opacity:.22, depthWrite:false}));
+  pointer.add(beam,dot,ring,halo);
+  pointer.userData.update = () => {
+    const ground = .003;
+    const {x,y,z} = aircraft.position;
+    pointer.position.set(x,y,ground);
+    beam.scale.z = Math.max(0, z+(modelsOffset)-ground);
+    beam.position.z = beam.scale.z/2;
+    halo.position.z = .0002;
+  };
+  pointer.userData.update();
+  return pointer;
+}
+
+// Batch the 630 Gazebo survey marks into one draw call.
+function surveyGrid(strokes, model) {
+  const grid = new THREE.InstancedMesh(new THREE.BoxGeometry(),
+    new THREE.MeshBasicMaterial({color:0x526272}),strokes.length);
+  const mark = new THREE.Object3D();
+  strokes.forEach((stroke,index) => {
+    transform(mark,stroke.pose);
+    mark.scale.copy(vector(stroke.geometry.box.size));
+    mark.updateMatrix();
+    grid.setMatrixAt(index,mark.matrix);
+  });
+  grid.userData.model = model;
+  return grid;
 }
 
 export class GazeboScene {
@@ -198,6 +237,9 @@ export class GazeboScene {
     this.generation++;
     if (this.root) dispose(this.root);
     this.root = null;
+    this.pointer = null;
+    this.field = false;
+    this.cutaways = [];
     this.warehouse = false;
     this.roof = null;
     this.models.clear();
@@ -214,6 +256,7 @@ export class GazeboScene {
     const generation = ++this.generation;
     const root = new THREE.Group(), nodes = new Map(), models = new Map();
     const sensors = new Map();
+    const cutaways = [];
     const cache = new Map(), pending = [], errors = new Set();
     let count = 0, collisions = 0;
     function node(parent, item) {
@@ -233,8 +276,10 @@ export class GazeboScene {
         let print;
         const script = visual.material?.script?.name;
         if (!collision && g.plane && script?.startsWith('NUEDC/')) {
-          print = await new THREE.TextureLoader().loadAsync('/api/gazebo/nuedc/' +
-            encodeURIComponent(script.slice(6)));
+          const prefix=script.startsWith('NUEDC/draw_')?assetUrl.replace(/asset\/$/,'draw/'):'/api/gazebo/nuedc/';
+          const texture=encodeURIComponent(script.slice(6));
+          print = await new THREE.TextureLoader().loadAsync(settings.printRoot
+            ? settings.printRoot+texture+'.png' : prefix+texture);
           print.colorSpace = THREE.SRGBColorSpace;
           print.anisotropy = 8;
         }
@@ -243,10 +288,31 @@ export class GazeboScene {
           : new THREE.Mesh(shape, print
             ? new THREE.MeshStandardMaterial({map:print, roughness:.95, side:THREE.DoubleSide})
             : material(visual, collision));
+        const net = script?.startsWith('NUEDC/net_');
+        if (net) {
+          mesh.material.transparent = true;
+          mesh.material.depthWrite = false;
+          mesh.material.forceSinglePass = true;
+          mesh.renderOrder = 1;
+        }
         transform(mesh, visual.pose);
         const size = g.box?.size;
         const slab = size && Math.min(size.x, size.y) > 20 && size.z < 0.5;
-        mesh.userData = {model, collision, plane: !!g.plane || !!g.heightmap || slab};
+        mesh.userData = {model, collision, net, top: script==='NUEDC/net_top', plane: !!g.plane || !!g.heightmap || slab};
+        if (!collision && model.startsWith('hall_')) {
+          // Slice away only the observer-side walls and overhead beams. Native
+          // cameras, simulation contacts and the lidar see the complete room.
+          const p=mesh.position;
+          if (model==='hall_roof' || (model==='hall_structure' && p.z>4)) {
+            cutaways.push({mesh, axis:'z', sign:1});
+          } else if (model==='hall_structure') {
+            // Columns at the near corners otherwise cover H and the cart in 2026.
+            cutaways.push({mesh,column:true});
+          } else if (p.z>0 && (model==='hall_shell' || model==='hall_signs')) {
+            const axis=size.x<size.y?'x':'y';
+            cutaways.push({mesh, axis, sign:Math.sign(p[axis])});
+          }
+        }
         mesh.castShadow = !collision && !g.plane && !slab && visual.castShadows !== false;
         mesh.receiveShadow = !collision;
         // Closed primitives can cast from their back faces without losing thin mesh details.
@@ -271,7 +337,15 @@ export class GazeboScene {
           const name = [link.name, sensor.name].join('::');
           sensors.set(name, sensorCamera(mount,sensor.camera));
         }
-        for (const visual of link.visual || []) addShape(frame, visual, top, false);
+        const strokes = [];
+        for (const visual of link.visual || []) {
+          if (visual.geometry?.box && /(?:^|::)survey_dash_\d+$/.test(visual.name)) strokes.push(visual);
+          else addShape(frame, visual, top, false);
+        }
+        if (strokes.length) {
+          frame.add(surveyGrid(strokes,top));
+          count += strokes.length;
+        }
         for (const collision of link.collision || []) addShape(frame, collision, top, true);
       }
       for (const child of model.model || []) addModel(group, child, top);
@@ -287,6 +361,13 @@ export class GazeboScene {
     this.nodes = nodes;
     this.sensors = sensors;
     this.models = models;
+    this.field = models.has('guard_frame') && models.has('floor');
+    this.cutaways = cutaways;
+    if (this.field) this.cage = new THREE.Box3().setFromObject(models.get('guard_frame'));
+    const aircraft = models.get('iris') || models.get('quad_agent') || models.get('static_quadcopter');
+    // The 2024 rig uses the front camera and a forward marker.
+    this.pointer = aircraft && !(models.has('iris') && models.has('rack_AB')) ? laserPointer(aircraft, models.has('iris') ? -.055 : .015) : null;
+    if (this.pointer) root.add(this.pointer);
     this.scene.add(root);
     const cutaway = this.warehouse && this.roof && !this.roof.visible;
     this.roof = models.get('barrel_roof');
@@ -297,13 +378,15 @@ export class GazeboScene {
     return { count, collisions, errors: [...errors] };
   }
 
-  layers({visuals, collisions, grid}) {
+  layers({visuals, collisions, grid, netMode=0}) {
     this.viewDirty = true;
     if (this.settings?.visuals !== visuals) this.renderer.shadowMap.needsUpdate = true;
-    this.settings = {visuals, collisions, grid};
+    this.settings = {visuals, collisions, grid, netMode};
     this.grid.visible = grid;
     this.root?.traverse(object => {
-      if (object.isMesh || object.isLineSegments) object.visible = object.userData.collision ? collisions : visuals;
+      if (!object.isMesh && !object.isLineSegments) return;
+      const {collision,net,top}=object.userData;
+      object.visible = collision ? collisions : visuals && (!net || netMode===0 || (netMode===1 && !top));
     });
   }
 
@@ -319,11 +402,13 @@ export class GazeboScene {
       object.position.fromArray(pose, 1);
       object.quaternion.fromArray(pose, 4).normalize();
     }
+    this.pointer?.userData.update();
   }
 
   select(name) {
     this.invalidate();
     this.selected = this.models.get(name);
+    this.lighting.sensor.reset(this.forward);
     this.mount.removeFromParent();
     this.selected?.add(this.mount);
     this.last = this.selected?.position.clone();
@@ -353,9 +438,32 @@ export class GazeboScene {
     if (!this.root) return;
     this.viewDirty = true;
     this.showRoof(!top);
-    this.camera.fov = 45;
+    this.camera.fov = this.field && top && !focus ? 12 : 45;
     this.camera.updateProjectionMatrix();
     this.controls.maxPolarAngle = Math.PI / 2 - .001;
+    if (this.field && !focus) {
+      // Fit the competition cage itself. Outside furniture, the roof and
+      // a parked parcel below the floor must not shrink the useful viewport.
+      const box=this.cage;
+      const center=box.getCenter(new THREE.Vector3());
+      const half=box.getSize(new THREE.Vector3()).multiplyScalar(.5);
+      const eye=this.models.has('rack_AB')?[-1.55,-.84,1.16]:
+        this.models.has('cart_A')?[-1.55,-.68,1.74]:[-1,-1.2,1.57];
+      const dir=new THREE.Vector3(...(top?[0,-.001,1]:eye)).normalize();
+      const right=dir.clone().cross(this.camera.up).normalize();
+      const up=right.clone().cross(dir);
+      let distance=0;
+      const tan=Math.tan(this.camera.fov*Math.PI/360);
+      for (const x of [-half.x,half.x]) for (const y of [-half.y,half.y]) for (const z of [-half.z,half.z]) {
+        const v=new THREE.Vector3(x,y,z);
+        const edge=Math.max(Math.abs(v.dot(right))/this.camera.aspect,Math.abs(v.dot(up)));
+        distance=Math.max(distance,v.dot(dir)+1.12*edge/tan);
+      }
+      this.controls.target.copy(center);
+      this.camera.position.copy(dir.multiplyScalar(distance)).add(center);
+      this.controls.update();
+      return;
+    }
     const target = focus && this.selected ? this.selected : this.root;
     const box = new THREE.Box3(), terrain = new THREE.Box3();
     target.updateWorldMatrix(true, true);
@@ -378,6 +486,7 @@ export class GazeboScene {
   }
 
   setMount({x,y,z,pitch,yaw,fov}) {
+    this.lighting.sensor.reset(this.forward);
     this.sensorDirty = true;
     this.mount.position.set(x,y,z);
     this.mount.rotation.set(0,THREE.MathUtils.degToRad(pitch),THREE.MathUtils.degToRad(yaw),'ZYX');
@@ -393,13 +502,14 @@ export class GazeboScene {
     const {width:w,height:h,hfov} = camera.userData;
     const selected = this.selection.visible, settings = this.settings;
     const roofVisible = this.roof?.visible;
-    const overlay = !settings.visuals || settings.collisions;
+    const overlay = this.field || !settings.visuals || settings.collisions;
     try {
       this.showRoof(true);
       this.selection.visible = this.grid.visible = false;
       if (overlay) this.layers({visuals:true,collisions:false,grid:false});
       this.output.setSize(w,h);
-      this.lighting.render(camera,this.output);
+      if (this.pointer) this.pointer.visible = false;
+      const exposure=this.lighting.render(camera,this.output);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -408,9 +518,10 @@ export class GazeboScene {
       if (this.pixels?.width !== w || this.pixels?.height !== h) this.pixels = ctx.createImageData(w,h);
       this.renderer.readRenderTargetPixels(this.output,0,0,w,h,new Uint8Array(this.pixels.data.buffer));
       ctx.putImageData(this.pixels,0,0);
-      return {width:w,height:h,horizontalFov:hfov,near:camera.near,far:camera.far,
+      return {width:w,height:h,horizontalFov:hfov,exposure,near:camera.near,far:camera.far,
         worldFromThreeCamera:camera.matrixWorld.toArray()};
     } finally {
+      if (this.pointer) this.pointer.visible = true;
       this.showRoof(roofVisible);
       if (overlay) this.layers(settings);
       this.grid.visible = settings.grid;
@@ -433,6 +544,15 @@ export class GazeboScene {
       this.selection.visible = !this.selection.box.isEmpty();
     }
     this.controls.update();
+    if (this.field) {
+      const {min,max}=this.cage, camera=this.camera.position;
+      for (const {mesh,axis,sign,column} of this.cutaways) {
+        const p=mesh.position;
+        const between=column ? (p.x<min.x && camera.x<p.x || p.x>max.x && camera.x>p.x ||
+          p.y<min.y && camera.y<p.y || p.y>max.y && camera.y>p.y) : sign*(camera[axis]-p[axis])>=0;
+        mesh.visible=this.settings.visuals && !between;
+      }
+    }
     this.lighting.track(this.selected?.position);
     this.lighting.render(this.camera);
     return true;

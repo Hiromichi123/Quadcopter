@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "shape": {
+        "field": "warehouse",
+        "job": "按货位抽查",
+        "start": true,
+        "finish": true
+      },
+      "tools": [
+        "plan_slots",
+        "launch",
+        "hover",
+        "scan",
+        "hold_finish",
+        "land"
+      ],
+      "run": "1798414201276180239"
+    },
+    {
+      "shape": {
+        "field": "circuit",
+        "job": "定时伴飞",
+        "start": false,
+        "finish": true
+      },
+      "tools": [
+        "start_platform",
+        "launch",
+        "intercept",
+        "follow",
+        "return",
+        "hold_finish",
+        "land",
+        "await_lap"
+      ],
+      "run": "1798414257676006059"
+    },
+    {
+      "shape": {
+        "field": "circuit",
+        "job": "落车搭乘",
+        "start": true,
+        "finish": false
+      },
+      "tools": [
+        "start_platform",
+        "launch",
+        "hover",
+        "intercept",
+        "dock",
+        "ride",
+        "relaunch",
+        "return",
+        "land",
+        "await_lap"
+      ],
+      "run": "1798414326714655512"
+    }
+  ]
+}

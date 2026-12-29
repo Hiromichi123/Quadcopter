@@ -60,16 +60,16 @@ class Recorded:
     def _peek(self, kind):
         import itertools
         record = next(self.events, None)
-        if not record or record["event"] != kind:
+        if not record or record["event"] not in kind:
             raise ValueError(f"missing {kind}")
         self.events = itertools.chain([record], self.events)
         return record["data"]
 
     def decide(self, role, context, schema, timeout):
-        return self._peek("decision")["decision"]
+        return self._peek(("decision", "rejected"))["decision"]
 
     def call(self, skill, index, node, remaining):
-        return self._peek("receipt")["result"]
+        return self._peek(("receipt",))["result"]
 
 
 def replay(events):

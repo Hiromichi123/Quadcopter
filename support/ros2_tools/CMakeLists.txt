@@ -41,7 +41,7 @@ target_link_libraries(lidar_data_node ${cpp_typesupport_target})
 ament_target_dependencies(lidar_data_node rclcpp geometry_msgs tf2 tf2_geometry_msgs nav_msgs)
 
 add_executable(lidar_to_px4_bridge src/lidar_to_px4_bridge.cpp)
-ament_target_dependencies(lidar_to_px4_bridge rclcpp geometry_msgs nav_msgs)
+ament_target_dependencies(lidar_to_px4_bridge rclcpp geometry_msgs nav_msgs tf2)
 
 add_executable(ground_camera_node src/ground_camera_node.cpp)
 ament_target_dependencies(ground_camera_node rclcpp sensor_msgs OpenCV cv_bridge)

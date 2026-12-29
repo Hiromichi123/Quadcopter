@@ -1,0 +1,21 @@
+{
+  "read_ticket": ["识别出示的抽签二维码", ["ground","ticket"], ["number"], []],
+  "lookup": ["用编号查询已保存的地面站货位表", ["ground","number","index"], ["slot"], []],
+  "plan_one": ["只为查到的货位规划并显示航线", ["ground","slot"], ["planned","one"], []],
+  "plan_slots": ["按给定顺序规划多货位路线", ["ground","racks","selection"], ["planned","selected"], []],
+  "plan_all": ["规划货架全部可见面的遍历航线", ["ground","racks"], ["planned","all"], []],
+  "start_platform":["接收平台启动广播，开始计时", ["ground","deck"], ["lap","planned"], []],
+  "launch":["原地垂直起飞到巡航高度", ["ground","planned"], ["air"], ["ground"]],
+  "scan":["按规划航线逐码复核、指示、登记并飞往终点上方", ["air","planned","racks"], ["scanned","over_finish"], []],
+  "hover":["在起飞点上方稳定悬停规定时间", ["air","hold_enabled"], ["hovered"], []],
+  "intercept":["追赶、对准并稳定伴飞", ["air","lap"], ["formation"], []],
+  "follow":["稳定伴飞指定时长，全程不接触甲板", ["air","formation","timed"], ["followed"], []],
+  "deliver":["模拟软包投送并核查入圈", ["formation","parcel","hovered"], ["delivered"], ["parcel","formation"]],
+  "dock":["动态降落到移动甲板并等待停桨", ["air","formation","deck"], ["docked"], ["air","formation"]],
+  "ride":["停留并确认持续承载", ["docked"], ["ridden"], []],
+  "relaunch":["从移动甲板再次起飞到巡航高度", ["docked","ridden"], ["air","relaunched"], ["docked"]],
+  "return":["飞回终点正上方", ["air"], ["over_finish"], ["formation"]],
+  "hold_finish":["在终点正上方连续悬停", ["air","over_finish","finish_timer"], ["finished_hold"], []],
+  "land":["降落并确认自动上锁", ["air","over_finish"], ["landed"], ["air"]],
+  "await_lap":["保持落地，确认小车跑完全程", ["landed","lap"], ["complete"], []]
+}

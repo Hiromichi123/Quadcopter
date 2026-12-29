@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "task_id": "grid_home",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "go_to_target",
+      "x": 4.5,
+      "y": 0.5,
+      "z": 1.5,
+      "yaw": 0,
+      "stable_time_sec": 2,
+      "timeout_sec": 18
+    },
+    {
+      "action": "land",
+      "timeout_sec": 25
+    }
+  ]
+}

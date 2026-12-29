@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>场地飞行回放 · PX4 SITL</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1200px;background:#0b131d;color:#f1f5fc;padding:32px 24px 64px;font:15px/1.65 system-ui,sans-serif}
+h1{font-size:30px;letter-spacing:.025em;margin:4px 0 16px}header,footer,.row{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+small,#tools,footer{color:#a8bdd2}b,.accent{color:#69e8c6}select,button{color:inherit;border:1px solid #39556d;font:inherit;padding:8px 12px;border-radius:8px;background:#1a2c40;cursor:pointer}select{max-width:100%}main{display:grid;grid-template-columns:1.21fr 1fr;gap:18px;align-items:start}section{border:1px solid #273b50;background:#101f30;padding:20px;border-radius:15px}
+canvas{width:100%;display:block;background:#0c1825;border-radius:10px;margin:12px auto}aside{display:grid;gap:16px}p{margin:8px auto}#tools{font:13px/1.8 monospace}input{accent-color:#69e8c6;width:100%;margin:8px auto 16px;cursor:pointer}#play{background:#69e8c6;color:#092325;font-weight:650;min-width:94px}img{max-width:100%;border-radius:9px}#status,#clock{font-variant-numeric:tabular-nums}#clock{color:#adc9dc;font-size:14px}#steps{display:flex;flex-wrap:wrap;gap:6px;margin:10px auto}
+#steps button{font-size:13px;padding:3px 7px}#steps button.current{color:#6debd0;border-color:#6debd0}footer{font-size:13px;margin-top:22px}
+@media(max-width:780px){main{grid-template-columns:1fr}body{padding:18px 12px}section{padding:14px}}
+#events{display:grid;gap:4px;max-height:310px;overflow:auto;margin:10px 0}
+#events button{display:grid;grid-template-columns:64px 1fr;font-size:13px;text-align:left;padding:5px 8px;border-color:transparent}
+#events span{font-variant-numeric:tabular-nums;color:#b5c7dc}
+#events .incident,#events .exhausted{color:#ffca82}
+#events .decision,#events .rejoined{color:#7ce8c6}
+#events .current{border-color:#76dcc9;background:#254459}
+main>*{min-width:0}#tools{overflow-wrap:anywhere}
+</style>
+<header><div><small>QUADCOPTER　 /　 GAZEBO　 +　 PX4 SITL</small><h1>场地飞行回放</h1></div><select id="runs" aria-label="选择架次"></select></header>
+<main><section><div class="row"><b id="phase"></b><span id="clock"></span></div><canvas width="780" height="665" id="map"></canvas>
+<div class="row"><small>青色为飞机及已飞轨迹　金色为平台</small><span id="status"></span></div>
+<input type="range" id="progress" title="拖动定位到采样时间" min="0" step=".01" value="0">
+<div class="row"><button id="play">播放</button><select id="speed" aria-label="速度"><option>1</option><option selected>2</option><option>5</option><option>10</option></select><small>倍速　·　仿真时间</small></div></section>
+<aside><section><div class="row"><strong id="verdict"></strong><small id="seq"></small></div><p id="goal"></p><div id="tools"></div>
+<p class="accent" id="metrics"></p><small>按阶段跳转</small><div id="steps"></div></section>
+<section id="decisions" hidden><b id="summary"></b><div id="events"></div><small id="hint"></small></section>
+<section><b id="detail"></b><p id="caption"></p><img id="image" alt="最近一次通过验收的机载相机帧" hidden><small id="note"></small></section></aside></main>
+<footer>数据来自模拟飞行日志。画面使用最近一次记录的坐标，遥测空档保持上一帧。高度相对起飞点，时间从首条遥测算起。验收只覆盖本轮软件检查项。</footer>
+<script>
+const db=/*DATA*/[], $=id=>document.getElementById(id), ctx=$('map').getContext('2d');
+const names={decision_hold:"悬停决策",rescan:"侧移复扫",link_hold:"等待广播",reacquire:"重新截获",hold_finish:'终点悬停',follow:'无接触伴飞',ready:'准备',takeoff:'起飞',transit:'转场',inspect:'前视复核',indicate:'指示货位',land:'落地',relaunch:'二次起飞',hover:'定点悬停',start_platform:'启动平台',intercept:'伴飞对准',return:'返回 H',dock:'动态着车',ride:'停桨搭乘',wait_straight:'等待直道',await_lap:'等候完圈',deliver:'投递核验'};
+let run,t=0,playing=false,last=0,xy,scale;
+function path(points,color='#2d4459',w=2){
+ ctx.beginPath();for(const [x,y] of points)ctx.lineTo(...xy(x,y));ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();
+}
+function dot(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(...xy(x,y),r,0,Math.PI*2);ctx.fill()}
+const codes={TARGET_AMBIGUOUS:'候选歧义',TARGET_LOST:'连续漏检',TARGET_MISMATCH:'与所选编号不符',DUPLICATE_OBSERVATION:'读数重复',BROADCAST_LOST:'平台广播中断'};
+const verbs={rescan:'侧移重扫',reacquire:'重新截获',abort:'终止任务'};
+function describe(e){
+ const at=e.target==='follow'?'伴飞':e.target;
+ switch(e.kind){
+ case 'incident':{
+   const c=e.context, ids=c.evidence.candidates?.map(o=>o.id+' 号 / '+o.offset).join('，');
+   return at+' · '+codes[c.code]+(ids?'　候选 / 中心偏差　'+ids:'');
+ }
+ case 'decision':return (e.source==='model'?'模型':'本地')+' → '+(verbs[e.action]||'选择 '+e.action.slice(7)+' 号，再读验证')+
+   (e.ms?'　'+(e.ms/1000).toFixed(2)+' s':'')+(e.error?' · '+e.error:'');
+ case 'exhausted':return '恢复额度用尽 · 中止降落';
+ case 'commit':return at+' · 确认 '+e.item+' 号并登记';
+ case 'retry':return at+' · '+codes[e.code]+'，本地复核';
+ case 'reacquire':return '广播恢复 · 平台相距 '+e.distance.toFixed(2)+' m';
+ case 'rejoined':return '重新对准 · 从零开始伴飞计时';
+ default:return '';
+ }
+}
+function timeline(){
+ const panel=$('events');
+ panel.replaceChildren();
+ const stats=run.runtime;
+ $('decisions').hidden=!stats;
+ if(!stats)return;
+ $('summary').textContent='飞行中推理 '+stats.calls+' 次 · 累计 '+(stats.ms/1000).toFixed(2)+' s'+
+     (run.injected?' · 故障注入':stats.scenario?' · 未触发注入':'');
+ for(const e of run.events){
+  const label=describe(e);
+  if(!label)continue;
+  const b=document.createElement('button');
+  b.dataset.time=e.at;b.className=e.kind;
+  const time=document.createElement('span');time.textContent=e.at.toFixed(2)+' s';
+  b.append(time,document.createTextNode(label));b.onclick=()=>{pause();go(e.at)};panel.append(b);
+ }
+ $('hint').textContent=stats.scenario&&!run.injected?'任务在注入前已停止。':stats.scenario==='deck-loss'?'广播被暂时屏蔽。平台不可见期间不显示推算位置。':
+    stats.scenario?'异常注入在二维码检测之后，图像保留原始画面。':'按记录时间跳转，可查看每次复核。';
+}
+function draw(){
+ const rows=run.samples;
+ let idx=rows.findIndex(r=>r[0]>t)-1;if(idx<0)idx=rows.length-1;
+ const [time,x,y,h,yaw,phase,slot,beam,led,deck]=rows[idx], rack=['inventory','lookup','inspection'].includes(run.title);
+ const [w,H]=rack?[5,4]:[4,5];scale=rack?138:114;xy=(a,b)=>[390+(a-w/2)*scale,332-(b-H/2)*scale];
+ ctx.clearRect(0,0,780,665);ctx.font='21px sans-serif';ctx.fillStyle='#91b3cd';
+ for(let i=0;i<=w;i++){path([[i,0],[i,H]]);ctx.fillText(i+' m',...xy(i-.12,-.26))}
+ for(let i=0;i<=H;i++)path([[0,i],[w,i]]);
+ if(rack){
+  for(let x of [1.5,3.5])path([[x,1],[x,3]],'#758ca7',13);
+  for(let [i,key] of [...'ABCD'].entries())ctx.fillText(key,...xy([1.18,1.72,3.18,3.72][i],3.12));
+  dot(4.25,3.25,30,'#355075');dot(.75,.75,10,'#a6bdce')
+ }else{
+  ctx.beginPath();ctx.arc(...xy(2.25,3.5),scale*.75,Math.PI,2*Math.PI);ctx.arc(...xy(2.25,2),scale*.75,0,Math.PI);ctx.closePath();ctx.strokeStyle='#807e75';ctx.lineWidth=6;ctx.stroke();
+  for(let [a,b,k] of [[1.5,2,'A'],[1.5,3.5,'B'],[3,2,'D'],[1.125,1.125,'H']])ctx.fillText(k,...xy(a-.23,b+.08));
+  if(deck){
+   ctx.save();ctx.translate(...xy(deck[0],deck[1]));ctx.rotate(-deck[2]);ctx.fillStyle='#d49f50';ctx.fillRect(-34,-34,68,68);ctx.restore();
+   if(deck[5])dot(deck[5][0],deck[5][1],10,'#ff6e46');
+  }
+ }
+ const visited=rows.slice(0,idx+1);path(visited.map(r=>r.slice(1,3)),'#60ddc4',4);
+ ctx.save();ctx.translate(...xy(x,y));ctx.rotate(-yaw);ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(-12,12);ctx.lineTo(-7,0);ctx.lineTo(-12,-12);ctx.closePath();ctx.fillStyle='#7dffdb';ctx.fill();ctx.restore();
+ $('status').textContent='高度 '+h.toFixed(2)+' m';$('phase').textContent=(names[phase]||phase)+'  '+slot;
+ $('clock').textContent=t.toFixed(1)+' / '+rows.at(-1)[0].toFixed(1)+' s';
+ $('progress').value=t;
+ const buttons=[...$('events').children], active=buttons.filter(b=>Number(b.dataset.time)<=t).at(-1);
+ for(const b of buttons)b.classList.toggle('current',b===active);
+ for(let b of $('steps').children)b.classList.toggle('current',b.dataset.key===phase);
+ if(rack){
+  const seen=new Set(run.runtime?run.events.filter(e=>e.kind==='commit'&&e.at<=t).map(e=>e.target):visited.map(r=>r[7]).filter(Boolean)),label=[...seen].at(-1),frame=run.frames[label];
+  $('detail').textContent='已读 '+seen.size+' / '+run.expected+'　'+(led?'● 识码灯亮':'');
+  $('caption').textContent=frame?'最近一次识别　'+frame[0]+' 号 → '+label:'等待第一张扫码图';
+  $('image').hidden=!frame;
+  if(frame&&$('image').dataset.key!==run.id+label){$('image').src='data:image/png;base64,'+frame[1];$('image').dataset.key=run.id+label}
+  $('note').textContent=beam?'指示 '+beam:'相机图像取自复核时保存的原帧。'
+ }else{
+  $('image').hidden=true;
+  $('detail').textContent=deck?'车头进度　'+deck[4].toFixed(2)+' / 7.71 m':'等待广播';
+  $('caption').textContent=deck?'机体与车顶中心水平距离 '+Math.hypot(x-deck[0],y-deck[1]).toFixed(3)+' m':'';
+  $('note').textContent=deck?.[5]?'已释放包裹，橙点是包裹位置。':(run.title==='escort'?'全程无接触伴飞。':'平台为运动学模型。机体与车顶之间有物理接触。')
+ }
+}
+function go(value){t=Math.max(0,Math.min(run.samples.at(-1)[0],+value));draw()}
+function pause(){playing=false;$('play').textContent='播放'}
+function select(){
+ pause();run=db[$('runs').selectedIndex];$('progress').max=run.samples.at(-1)[0];$('steps').replaceChildren();
+ $('verdict').textContent=run.verdict.passed?'独立验收通过':'未通过';$('seq').textContent=run.id;
+ $('goal').textContent=run.goal+(run.verdict.reason?'　'+run.verdict.reason:'');$('tools').textContent=run.tools.join(' → ');
+ timeline();
+ const r=run.result,d=run.verdict.detail||{};
+ $('metrics').textContent=!Number.isFinite(r.landing_m)?(run.verdict.checks?.stopped?'任务中止 · 已落地并解除武装':'任务中止 · 未确认落地'):'落点偏差 '+(100*r.landing_m).toFixed(1)+' cm　'+(d.follow_s?'连续伴飞 '+d.follow_s.toFixed(2)+' s':d.ride_s?'连续搭乘 '+d.ride_s.toFixed(2)+' s':d.final_error_m?'完圈包裹偏差 '+(100*d.final_error_m).toFixed(1)+' cm':'核对 '+Object.keys(run.frames).length+' 件');
+ if(d.relaunch_context) $('metrics').textContent+=' · '+({moving:'行驶中复飞',stopped:'停车后复飞',unknown:'复飞时车速未确认'}[d.relaunch_context]);
+ if(d.accel_range_warnings) $('metrics').textContent+=' · PX4 加速度预检告警 '+d.accel_range_warnings+' 条';
+ const seen=new Set();
+ for(let [at,k] of run.stages){if(seen.has(k))continue;seen.add(k);let b=document.createElement('button');b.textContent=names[k]||k;b.dataset.key=k;b.onclick=()=>{pause();go(at)};$('steps').append(b)}
+ const first=run.events.find(e=>e.kind==='incident')||run.events.find(e=>e.kind==='commit');
+ go(first?.at??run.samples.find(r=>r[7]||r[5]==='ride'||r[9]?.[5]||r[5]==='follow')?.[0]??0)
+}
+function frame(now){if(!playing)return;go(t+(now-last)*.001*Number($('speed').value));last=now;if(t>=run.samples.at(-1)[0])pause();else requestAnimationFrame(frame)}
+$('play').onclick=()=>{if(playing)return pause();if(t>=run.samples.at(-1)[0])go(0);playing=true;last=performance.now();$('play').textContent='暂停';requestAnimationFrame(frame)};
+$('progress').oninput=e=>{pause();go(e.target.value)};
+for(const r of db)$('runs').add(new Option(r.label));$('runs').onchange=select;if(db.length)select();
+</script></html>

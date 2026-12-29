@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "field": "warehouse",
+  "objective": "识别起飞前的抽签码，查询上次盘点表并显示航线，只复查对应货位，落在黑圆。",
+  "paraphrase": "客户给了出示码，只核实这一件。沿用地面站登记，先画航线，再起飞，最后到终点。",
+  "goal": "lookup",
+  "deadline": 180,
+  "request_card": "ticket.png",
+  "resources": [
+    "racks",
+    "ticket",
+    "index"
+  ],
+  "success": [
+    "one",
+    "scanned",
+    "landed"
+  ],
+  "name": "凭码复查单件"
+}

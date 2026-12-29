@@ -1,69 +1,83 @@
-#include <rclcpp/rclcpp.hpp>
-#include <nav_msgs/msg/odometry.hpp>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <vector>
 #include <geometry_msgs/msg/pose_stamped.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <tf2/LinearMath/Quaternion.h>
 
 class LidarToPx4Bridge : public rclcpp::Node {
+  using Odom = nav_msgs::msg::Odometry;
+  using Pose = geometry_msgs::msg::PoseStamped;
+
 public:
   LidarToPx4Bridge() : Node("lidar_to_px4_bridge") {
-    this->declare_parameter<std::string>("real_robot_odom_topic", "/aft_mapped_to_init");
-    this->declare_parameter<std::string>("vision_pose_topic", "/mavros/vision_pose/pose");
-    const auto odom_topic = this->get_parameter("real_robot_odom_topic").as_string();
-    const auto vision_pose_topic = this->get_parameter("vision_pose_topic").as_string();
-
-    // 订阅 PointLIO 输出
-    odom_sub = this->create_subscription<nav_msgs::msg::Odometry>(
-      odom_topic, 10,
-      [this](const nav_msgs::msg::Odometry::SharedPtr msg) {
-        LidarToPx4Bridge::odomCallback(msg);
-      });
-    RCLCPP_INFO(this->get_logger(), "订阅实机odom: %s", odom_topic.c_str());
-
-    // 订阅 Fastlio 输出
-    //odom_sub = this->create_subscription<nav_msgs::msg::Odometry>("/absolute_pose", 10, std::bind(&LidarToPx4Bridge::odomCallback, this, std::placeholders::_1));
-
-    // 发布给 PX4 飞控
-    vision_pose_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>(vision_pose_topic, 10);
-    RCLCPP_INFO(this->get_logger(), "发布PX4 vision pose: %s", vision_pose_topic.c_str());
+    auto input = declare_parameter<std::string>("real_robot_odom_topic", "/aft_mapped_to_init");
+#ifdef QUAD_BENCH_ONLY
+    auto output = declare_parameter<std::string>("vision_pose_topic", "/bench/vision_pose");
+    const auto resolved = get_node_topics_interface()->resolve_topic_name(output);
+    if (resolved != "/bench/vision_pose" && resolved != "/check/result")
+      throw std::invalid_argument("bench executable accepts only preview topics");
+#else
+    auto output = declare_parameter<std::string>("vision_pose_topic", "/mavros/vision_pose/pose");
+#endif
+    // Opt in only for an aligned IMU and a known sensor clock.
+    source_stamp_ = declare_parameter<bool>("use_odom_stamp", false);
+    auto arm = declare_parameter<std::vector<double>>("base_to_imu_m", {0., 0., 0.});
+    if (arm.size() != 3 || !std::all_of(arm.begin(), arm.end(),
+        [](double v) { return std::isfinite(v); })) {
+      throw std::invalid_argument("base_to_imu_m needs three finite FLU offsets");
+    }
+    arm_.setValue(arm[0], arm[1], arm[2]);
+    pub_ = create_publisher<Pose>(output, 10);
+    sub_ = create_subscription<Odom>(input, 10, [this](const Odom &msg) { process(msg); });
+    RCLCPP_INFO(get_logger(), "%s -> %s", sub_->get_topic_name(), pub_->get_topic_name());
   }
 
 private:
-  void odomCallback(const nav_msgs::msg::Odometry::SharedPtr msg) {
-    if (!received_first_odom_) {
-      received_first_odom_ = true;
-      RCLCPP_INFO(
-        this->get_logger(),
-        "收到首帧odom: frame_id=%s child_frame_id=%s",
-        msg->header.frame_id.c_str(),
-        msg->child_frame_id.c_str());
+  void process(const Odom &msg) {
+    const auto &p = msg.pose.pose.position;
+    const auto &q = msg.pose.pose.orientation;
+    tf2::Quaternion rotation(q.x, q.y, q.z, q.w);
+    const double n2 = rotation.length2();
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+        !std::isfinite(n2) || std::abs(n2 - 1.) > 0.02) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Invalid odometry pose");
+      return;
     }
-
-    auto vision_pose = geometry_msgs::msg::PoseStamped();
-    // 设置时间戳
-    vision_pose.header.stamp = this->now();
-    vision_pose.header.frame_id = "map";
-
-    // 位置
-    vision_pose.pose.position.x = msg->pose.pose.position.x;
-    vision_pose.pose.position.y = msg->pose.pose.position.y;
-    vision_pose.pose.position.z = msg->pose.pose.position.z;
-
-    // 姿态（四元数）
-    vision_pose.pose.orientation = msg->pose.pose.orientation;
-
-    vision_pose_pub->publish(vision_pose);
-    RCLCPP_INFO_THROTTLE(
-      this->get_logger(),
-      *this->get_clock(),
-      5000,
-      "已发布vision pose: x=%.3f y=%.3f z=%.3f",
-      vision_pose.pose.position.x,
-      vision_pose.pose.position.y,
-      vision_pose.pose.position.z);
+    Pose out;
+    if (source_stamp_) {
+      const auto &t = msg.header.stamp;
+      const auto ns = static_cast<int64_t>(t.sec) * 1000000000LL + t.nanosec;
+      if (t.nanosec >= 1000000000u || ns <= last_stamp_ns_) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "Non-increasing odometry stamp");
+        return;
+      }
+      last_stamp_ns_ = ns;
+      out.header.stamp = t;
+    } else {
+      out.header.stamp = now();
+    }
+    // Retain the local world origin. The mission field transform belongs upstream.
+    out.header.frame_id = "map";
+    rotation.normalize();
+    const auto lever = tf2::quatRotate(rotation, arm_);
+    out.pose.position.x = p.x - lever.x();
+    out.pose.position.y = p.y - lever.y();
+    out.pose.position.z = p.z - lever.z();
+    out.pose.orientation.x = rotation.x();
+    out.pose.orientation.y = rotation.y();
+    out.pose.orientation.z = rotation.z();
+    out.pose.orientation.w = rotation.w();
+    pub_->publish(out);
   }
 
-  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub;
-  rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr vision_pose_pub;
-  bool received_first_odom_{false};
+  bool source_stamp_{false};
+  int64_t last_stamp_ns_{0};
+  tf2::Vector3 arm_;
+  rclcpp::Subscription<Odom>::SharedPtr sub_;
+  rclcpp::Publisher<Pose>::SharedPtr pub_;
 };
 
 int main(int argc, char **argv) {

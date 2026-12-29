@@ -72,6 +72,7 @@ NAME = {"type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,47}$"}
 LIMITS = {"depth": 3, "nodes": 16, "decisions": 24, "calls": 12, "seconds": 120,
           "model_seconds": 20}
 SKILL = {"oneOf": [
+    obj({"description": text(), "sim_view": text(), "stage": bounded(16)}),
     obj({"description": text(), "inspect": text()}, {"limit": bounded(32)}),
     obj({"description": text(), "sequence": text()}),
     obj({"description": text(), "feed": {"const": True}}, {"limit": bounded(32)}),
@@ -123,7 +124,7 @@ def load_mission(path):
             raise ValueError("skill limit must be an integer")
         if "pose" in skill or "feed" in skill:
             continue
-        location = (path.parent / skill.get("inspect", skill.get("sequence"))).resolve()
+        location = (path.parent / skill.get("inspect", skill.get("sim_view", skill.get("sequence")))).resolve()
         if not location.is_relative_to(path.parent) or location.suffix != ".json":
             raise ValueError(f"{name}: choose a v1 file inside the mission directory")
         plan = read(location)
@@ -131,7 +132,15 @@ def load_mission(path):
                 plan.get("platform") != "aircraft" or not isinstance(plan.get("steps"), list)
                 or not plan["steps"] or not isinstance(plan.get("task_id"), str)):
             raise ValueError(f"{name}: expected v1 aircraft JSON")
-        if "inspect" in skill:
+        if "sim_view" in skill:
+            steps = plan["steps"]
+            if type(skill["stage"]) is not int or not all(isinstance(s, dict) for s in steps):
+                raise ValueError(f"{name}: invalid simulation stage")
+            actions = [s.get("action") for s in steps]
+            expected = (["takeoff"] if skill["stage"] == 1 else []) + ["go_to_target", "vision"]
+            if actions != expected or steps[-1].get("operation") != "inspect":
+                raise ValueError(f"{name}: simulation views require a waypoint and a final inspection")
+        elif "inspect" in skill:
             step = plan["steps"][0]
             if (len(plan["steps"]) != 1 or not isinstance(step, dict)
                     or step.get("action") != "vision" or step.get("operation") != "inspect"):
@@ -141,6 +150,18 @@ def load_mission(path):
         plans[name] = plan  # Snapshot once, then C++ validates exactly this content.
     if len(sequences) > 1:
         raise ValueError("put ordered device actions together in a single v1 sequence")
+    stages = {s["stage"] for s in skills.values() if "sim_view" in s}
+    if stages:
+        if (stages != set(range(1, max(stages)+1)) or len(sequences) != 1 or
+                any("sim_view" not in s and "sequence" not in s for s in skills.values())):
+            raise ValueError("simulation requires consecutive view stages and one return sequence")
+        end = plans[next(iter(sequences))]["steps"]
+        if [step.get("action") if isinstance(step, dict) else None for step in end] != ["go_to_target","land"]:
+            raise ValueError("simulation must return and land")
+        if limits["calls"] < len(stages)+1 or limits["depth"] != 0:
+            raise ValueError("simulation needs calls for each stage plus landing and depth=0")
+        if not any(o["type"] != "receipt" for o in spec["outputs"].values()):
+            raise ValueError("simulation requires an observation output")
     receipts = []
     for key, output in spec["outputs"].items():
         sources = output.get("sources", [])
@@ -158,6 +179,8 @@ def load_mission(path):
         elif sequences.intersection(sources):
             raise ValueError("device receipts cannot prove semantic observations")
         else:
+            if stages and (count != len(stages) or len({skills[k]["stage"] for k in sources}) != len(sources)):
+                raise ValueError("simulation output requires one observation per stage")
             views = set(skills) - sequences
             if not views or len(sources) > limits["calls"] or count > min(
                     16, sum(skills[k].get("limit", 1) for k in views)):

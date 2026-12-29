@@ -1,0 +1,13 @@
+[Unit]
+Description=Jetson H25 local multimodal Planner backend
+
+[Service]
+Type=simple
+WorkingDirectory=%h/quad-edge
+ExecStart=%h/ros2/quadcopter/support/optional/edge_h25/model.sh
+MemoryAccounting=yes
+MemoryHigh=18G
+MemoryMax=21G
+MemorySwapMax=0
+StandardOutput=append:%h/quad-edge/logs/model.log
+StandardError=append:%h/quad-edge/logs/model.log

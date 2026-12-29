@@ -1,0 +1,12 @@
+{
+  "interface": "eno1",
+  "host_ip": "192.168.1.50",
+  "mid360_ip": "192.168.1.152",
+  "base_to_imu_m": null,
+  "fcu_by_id": null,
+  "baud": 57600,
+  "system_id": 1,
+  "camera_by_id": null,
+  "camera_size": [1280, 720],
+  "camera_hz": 30
+}

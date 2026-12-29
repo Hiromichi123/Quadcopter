@@ -49,7 +49,7 @@ import { initCameraView, setCameraViewVisible } from './camera-view.js?v=2026102
 import { initLidarView, setLidarViewVisible } from './lidar-view.js?v=2026102001';
 import { initSysAdmin, setTerminalVisible, setFilesVisible, setSystemVisible, setSyslogVisible, setModelsVisible, setServicesVisible, setProcessesVisible, setNetVisible, setDevVisible, setRcVisible, setAboutVisible, setPlatformVisible } from './sysadmin.js?v=2026111405';
 import { initBattery, setBatteryVisible } from './battery.js?v=2026111401';
-import { BRAIN_TABS, initBrainShell, setBrainTab, isSimulationVisible, showUnifiedVisual, setDefaultVisualView } from '../brain/brain-shell.js?v=20261214gazebo';
+import { BRAIN_TABS, initBrainShell, setBrainTab, isSimulationVisible, showUnifiedVisual, setDefaultVisualView } from '../brain/brain-shell.js?v=atmo2';
 
 // 全局 401 拦截:会话 Cookie 过期/服务端更换令牌时,任何 fetch 收到 401
 // 都统一回到登录页(文档级导航本身也会被后端 302,这里覆盖接口层失效)
@@ -108,7 +108,7 @@ function applyRoleUi() {
   const vp = document.querySelector('section.viewport[aria-label]');
   if (vp) vp.setAttribute('aria-label', vp.getAttribute('aria-label').replace('机器人本体控制单元', '全局智能决策单元'));
   // 大脑角色:当前页签不属于大脑组时回退到大脑组首页签
-  if (WEB_ROLE === 'brain' && !BRAIN_TABS.includes(activeControlTab)) setControlTab(BRAIN_TABS[0]);
+  if (WEB_ROLE === 'brain' && !document.body.classList.contains('workbench') && !BRAIN_TABS.includes(activeControlTab)) setControlTab(BRAIN_TABS[0]);
 }
 // 启动即探测:必须在首次 setControlTab(恢复持久化页签)之前完成,
 // 否则大脑端会先把小脑页签激活再切走(闪一下小脑 UI)
@@ -780,7 +780,7 @@ function setControlTab(tab) {
   // 持久化页签选择:刷新/重开后恢复(隐私模式等写入失败时静默忽略)
   try { localStorage.setItem(CONTROL_TAB_STORAGE_KEY, tab); } catch { /* 忽略 */ }
   // 一级分组高亮 & 二级 tabs 容器显隐
-  const __grp = TAB_TO_GROUP[tab] || null;
+  const __grp = ({'brain-host':'system','brain-inference':'brain'})[tab] || TAB_TO_GROUP[tab] || null;
   if (__grp) {
     document.querySelectorAll('[data-tab-group]').forEach((b) => {
       const on = b.dataset.tabGroup === __grp;
@@ -1062,6 +1062,7 @@ const rosUrlInputEl  = document.querySelector('#ros-url-input');
   // 页面加载即自动连接 WS:默认同源地址,鉴权靠浏览器自动携带的 jxg_admin cookie,
   // 无需手动填写 token 或点连接按钮。连接失败/断开由指数退避自动重连兜底。
   setTimeout(() => {
+    if (location.port==='18771' || new URLSearchParams(location.search).has('workbench')) return;
     toggleConnection().catch((err) => console.warn('[main] 自动连接失败:', err));
   }, 300);
 })();
@@ -2284,7 +2285,9 @@ document.querySelectorAll('[data-control-tab]').forEach((button) => {
 document.querySelectorAll('[data-tab-group]').forEach((grpBtn) => {
   grpBtn.addEventListener('click', () => {
     const g = grpBtn.dataset.tabGroup;
-    const firstTab = TAB_GROUPS_MAP[g]?.[0];
+    const firstTab = document.body.classList.contains('workbench') ?
+      ({system:'brain-host',brain:'brain-inference'})[g] :
+      TAB_GROUPS_MAP[g]?.[0];
     if (firstTab) setControlTab(firstTab);
   });
 });
@@ -2300,8 +2303,16 @@ initSysAdmin();
 // 电池页签为小脑专属(BMS 蓝牙在狗体),大脑角色跳过初始化
 if (WEB_ROLE !== 'brain') initBattery();
 initBrainShell();
-if (document.querySelector('#gz-view') && new URLSearchParams(location.search).has('gazebo')) {
+const search = new URLSearchParams(location.search);
+if (document.querySelector('#gz-view') && (search.has('gazebo') || search.has('workbench') ||
+    (location.port === '18771' && !location.search))) {
   activeControlTab = 'brain-gazebo';
+  if (search.has('workbench') || location.port === '18771') {
+    try {
+      const {initWorkbench} = await import('./workbench.js?v=cursor1');
+      await initWorkbench(setControlTab, showUnifiedVisual, search.has('workbench'));
+    } catch (err) { console.warn('Workbench',err); }
+  }
 }
 
 // 立即应用持久化的页签,避免刷新后先闪一下默认「话题调试」;

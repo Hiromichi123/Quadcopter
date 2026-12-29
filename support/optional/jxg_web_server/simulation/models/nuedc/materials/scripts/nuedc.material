@@ -14,6 +14,70 @@ material NUEDC/circuit
     }
   }
 }
+material NUEDC/face_A
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture face_A.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/face_B
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture face_B.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/face_C
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture face_C.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/face_D
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      texture_unit
+      {
+        texture face_D.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
 material NUEDC/habitat
 {
   technique
@@ -24,6 +88,66 @@ material NUEDC/habitat
       texture_unit
       {
         texture habitat.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/net_long
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      scene_blend alpha_blend
+      depth_write off
+      cull_hardware none
+      cull_software none
+      texture_unit
+      {
+        texture net_long.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/net_short
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      scene_blend alpha_blend
+      depth_write off
+      cull_hardware none
+      cull_software none
+      texture_unit
+      {
+        texture net_short.png
+        filtering anisotropic
+        max_anisotropy 8
+      }
+    }
+  }
+}
+material NUEDC/net_top
+{
+  technique
+  {
+    pass
+    {
+      lighting off
+      scene_blend alpha_blend
+      depth_write off
+      cull_hardware none
+      cull_software none
+      texture_unit
+      {
+        texture net_top.png
         filtering anisotropic
         max_anisotropy 8
       }

@@ -42,7 +42,8 @@ class SceneNode(Node):
         self.frames = Condition()
         self.latest = None
         self.busy = False
-        self.create_subscription(Image, topic, self.receive, qos_profile_sensor_data)
+        reliable = self.declare_parameter("reliable_image", False).value
+        self.create_subscription(Image, topic, self.receive, 2 if reliable else qos_profile_sensor_data)
         self.server = ActionServer(
             self, AnalyzeScene, "analyze_scene", self.execute, goal_callback=self.accept,
             cancel_callback=lambda _: CancelResponse.ACCEPT, callback_group=ReentrantCallbackGroup(),

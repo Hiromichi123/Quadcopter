@@ -17,7 +17,7 @@ import { RosLifecycleClient } from './js/ros-lifecycle.js?v=2026103102';
 import { connectRos, disconnectRos, setRosUrl, getStatusSnapshot, addStatusListener, ROS_URL_DEFAULT } from './js/ros-bridge.js?v=2026110701';
 
 export const BRAIN_TABS = ['brain-helmet','brain-mission','brain-mission-mgr','brain-avoidance','brain-maps','brain-slam','brain-dog','brain-voice','brain-peripherals','brain-analysis','brain-deploy','brain-models','brain-debug','brain-rosdebug','brain-telemetry'];
-export const VISUAL_VIEWS = ['simulation','camera','lidar','avoidance','maps','gazebo'];
+export const VISUAL_VIEWS = ['simulation','camera','lidar','avoidance','maps','gazebo','workbench'];
 let initialized = false, activeTab = '', currentView = 'simulation', avoidanceMap;
 let gazeboRestoreView;
 let gazeboModule;
@@ -32,28 +32,31 @@ export function setDefaultVisualView(view) {
 
 export function setBrainTab(tab) {
   // 地图管理 / SLAM 都是页签驱动的全屏视图: 进入切到对应视图, 离开恢复之前视图
-  const wasSlam = activeTab === 'brain-slam';
-  const gazebo = tab === 'brain-gazebo' && !!document.querySelector('#gz-view');
-  document.body.classList.toggle('gazebo-active', gazebo);
-  if (gazebo && currentView !== 'gazebo') {
-    gazeboRestoreView = currentView === 'maps' ? mapsRestoreView : wasSlam ? slamRestoreView : currentView;
-    showUnifiedVisual('gazebo');
-  } else if (!gazebo && currentView === 'gazebo') {
-    showUnifiedVisual(gazeboRestoreView || defaultView);
-  }
-  if (tab === 'brain-maps') {
-    if (currentView !== 'maps') { mapsRestoreView = currentView; showUnifiedVisual('maps'); }
-  } else if (tab === 'brain-slam') {
-    if (currentView !== 'lidar') {
-      // 从地图页签切过来时, 不要记住 maps 本身
-      slamRestoreView = currentView === 'maps' ? (mapsRestoreView || defaultView) : currentView;
-      showUnifiedVisual('lidar');
+  const pinned = document.body.classList.contains('workbench');
+  if (!pinned) {
+    const wasSlam = activeTab === 'brain-slam';
+    const gazebo = tab === 'brain-gazebo' && !!document.querySelector('#gz-view');
+    document.body.classList.toggle('gazebo-active', gazebo);
+    if (gazebo && currentView !== 'gazebo') {
+      gazeboRestoreView = currentView === 'maps' ? mapsRestoreView : wasSlam ? slamRestoreView : currentView;
+      showUnifiedVisual('gazebo');
+    } else if (!gazebo && currentView === 'gazebo') {
+      showUnifiedVisual(gazeboRestoreView || defaultView);
     }
-  } else if (wasSlam && currentView === 'lidar' && tab !== 'brain-dog') {
-    // 去 dog 页签时保持当前视图（dog 页签本身不驱动视图）
-    showUnifiedVisual(slamRestoreView || defaultView);
-  } else if (currentView === 'maps') {
-    showUnifiedVisual(mapsRestoreView || defaultView);
+    if (tab === 'brain-maps') {
+      if (currentView !== 'maps') { mapsRestoreView = currentView; showUnifiedVisual('maps'); }
+    } else if (tab === 'brain-slam') {
+      if (currentView !== 'lidar') {
+        // 从地图页签切过来时, 不要记住 maps 本身
+        slamRestoreView = currentView === 'maps' ? (mapsRestoreView || defaultView) : currentView;
+        showUnifiedVisual('lidar');
+      }
+    } else if (wasSlam && currentView === 'lidar' && tab !== 'brain-dog') {
+      // 去 dog 页签时保持当前视图（dog 页签本身不驱动视图）
+      showUnifiedVisual(slamRestoreView || defaultView);
+    } else if (currentView === 'maps') {
+      showUnifiedVisual(mapsRestoreView || defaultView);
+    }
   }
   activeTab = tab;
   document.querySelectorAll('[data-brain-panel]').forEach(panel => {
@@ -63,7 +66,7 @@ export function setBrainTab(tab) {
   setYoloTabVisible(tab === 'brain-analysis' ? 'analysis' : (tab === 'brain-deploy' ? 'deploy' : (tab === 'brain-models' ? 'models' : '')));
   setMissionViewVisible(tab === 'brain-mission');
   setMissionMgrViewVisible(tab === 'brain-mission-mgr');
-  if (tab === 'brain-avoidance') showUnifiedVisual('avoidance');
+  if (!pinned && tab === 'brain-avoidance') showUnifiedVisual('avoidance');
   setSlamViewVisible(tab === 'brain-slam');
   setDogViewVisible(tab === 'brain-dog');
   setVoiceViewVisible(tab === 'brain-voice');
@@ -78,7 +81,7 @@ export function setBrainTab(tab) {
 export function showUnifiedVisual(view) {
   currentView = VISUAL_VIEWS.includes(view) ? view : defaultView;
   if (currentView === 'gazebo') {
-    gazeboModule ??= import('./js/gazebo-view.js');
+    gazeboModule ??= import('./js/gazebo-view.js?v=atmo2');
     gazeboModule.then(module => module.setVisible(currentView === 'gazebo')).catch(error => {
       document.querySelector('#gz-message').textContent = error.message;
     });
@@ -98,7 +101,7 @@ export function showUnifiedVisual(view) {
   safe(() => setLidarViewVisible(currentView === 'lidar'));
   safe(() => setMapViewVisible(currentView === 'maps'));
   safe(() => avoidanceMap?.setVisible(currentView === 'avoidance'));
-  try { if (currentView !== 'maps' && currentView !== 'gazebo') localStorage.setItem('unified_visual_view_v1', currentView); } catch { /* Private browsing. */ }
+  try { if (!['workbench','maps','gazebo'].includes(currentView)) localStorage.setItem('unified_visual_view_v1', currentView); } catch { /* Private browsing. */ }
   window.dispatchEvent(new Event('resize'));
 }
 

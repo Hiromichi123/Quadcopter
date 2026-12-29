@@ -1,5 +1,6 @@
 """Unreal Editor only. Build static assets and maps without entering play mode."""
 import json
+import os
 from pathlib import Path
 from math import degrees
 import unreal as u
@@ -50,7 +51,15 @@ def surface(record, centre):
         if not mat.connect_material_expressions(a,"",b,pin):
             raise RuntimeError("Cannot connect material input "+pin)
 
-    if record["image"]:
+    if name.startswith("net_"):
+        # BasicShapes/Plane spans one UV tile. Reuse the alpha channel and
+        # the double-sided mesh in both observer and flight worlds.
+        m.set_editor_property("two_sided", True)
+        m.set_editor_property("blend_mode", u.BlendMode.BLEND_TRANSLUCENT)
+        color = expr(u.MaterialExpressionTextureSample,-310,0,texture=texture(name))
+        if not mat.connect_material_property(color,"A",u.MaterialProperty.MP_OPACITY):
+            raise RuntimeError("Cannot connect net transparency")
+    elif record["image"]:
         # Use physical world axes to keep the four QR faces upright across engine UV conventions.
         w,h = [100*n for n in record["size"]]
         x,y,z = centre
@@ -104,17 +113,48 @@ def place(model,i,item):
     a.set_actor_scale3d(u.Vector(*scale))
     c.set_material(0,surface(item,pos))
     if not item["collision"]:
+        c.set_collision_profile_name("NoCollision")
         c.set_collision_enabled(u.CollisionEnabled.NO_COLLISION)
-    if not item["color"]:
+    if not item["color"] or model["name"]=="hall_roof":
         c.set_visibility(False)
         c.set_hidden_in_game(True)
         c.set_cast_shadow(False)
-    if shape=="plane":
+    if shape=="plane" or model["name"].startswith("hall_"):
         c.set_cast_shadow(False)
     c.set_mobility(u.ComponentMobility.STATIC)
 
 
+def upgrade(key, data):
+    # Preserve authored level settings, lights, PlayerStart and flight/grid actors.
+    path = root+"/Field_"+key
+    if not level.load_level(path):
+        raise RuntimeError("Missing existing map "+path)
+    existing = {a.get_actor_label(): a for a in editor.get_all_level_actors()}
+    for model in data["models"]:
+        name = model["name"]
+        if name not in ("guard_frame","cart_A","rack_AB","rack_CD") and not name.startswith("hall_"):
+            continue
+        for i,item in enumerate(model["parts"]):
+            label = f"{name}_{i:03d}"
+            if label not in existing:
+                place(model,i,item)
+            elif name=="guard_frame" and not item["color"]:
+                # Extend the four original collision sheets up to the top seam.
+                actor = existing[label]
+                actor.set_actor_location(u.Vector(*[v*f for v,f in zip(item["pos"],(100,-100,100))]),False,True)
+                actor.set_actor_scale3d(u.Vector(*item["size"]))
+    editor.set_selected_level_actors([])
+    if not level.save_current_level():
+        raise RuntimeError("Cannot save "+path)
+    u.log("UPGRADED_FIELD_"+key)
+
+
 for key, data in json.loads((src/"fields.json").read_text(encoding="utf8")).items():
+    if os.environ.get("QUAD_UPGRADE_FIELDS")=="1":
+        upgrade(key,data)
+        if key=="2025" and library.does_asset_exist(root+"/Field_2025_Grid"):
+            upgrade("2025_Grid",data)
+        continue
     path=root+"/Field_"+key
     if library.does_asset_exist(path):
         raise RuntimeError("Refusing to overwrite "+path)

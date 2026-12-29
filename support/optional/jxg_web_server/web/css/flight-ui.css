@@ -1,0 +1,105 @@
+/* Common visual language for the flight station and the local journal. */
+body:is(.workbench,.journal) {
+  color-scheme:dark;
+  --base:#0a0f17;
+  --panel:#111925;
+  --tile:#182332;
+  --well:#0c131f;
+  --line:#273446;
+  --edge:#34455d;
+  --ink:#eff5ff;
+  --muted:#a2b2c7;
+  --blue:#88baff;
+  --selected:#1c3456;
+  --hi:#58e2c0;
+  --warn:#ffbb71;
+  --red:#ff8c98;
+  --sans:Inter,"Segoe UI","Noto Sans",system-ui,"Microsoft YaHei","WenQuanYi Micro Hei",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --shadow:0 6px 21px #02061330;
+  background:var(--base);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+:is(.workbench,.journal) :focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+:is(.workbench,.journal) :is(button,a,select){transition:color .13s,background-color .13s,border-color .13s}
+:is(.workbench,.journal) ::selection {background:#295996;color:white}
+:is(.workbench,.journal) ::-webkit-scrollbar {width:6px;height:6px}
+:is(.workbench,.journal) ::-webkit-scrollbar-thumb {border-radius:8px;background:var(--edge)}
+:is(.workbench,.journal) .quad-mark {
+  flex:none;display:grid;place-items:center;
+  width:35px;height:35px;border-radius:11px;
+  background:linear-gradient(145deg,#85c9ff,#458aff 55%,#3c62ea);
+  box-shadow:inset 0 1px 1px #fff6,0 3px 14px #2357da30;
+  color:#fff;
+}
+:is(.workbench,.journal) .quad-mark svg {width:25px;height:25px}
+:is(.workbench,.journal) .fi::before {
+  content:"";display:inline-block;
+  width:16px;height:16px;margin-right:7px;flex:none;vertical-align:-3px;
+  mask:var(--glyph) center / contain no-repeat;background:currentColor;
+}
+:is(.workbench,.journal) h2>.fi::before {color:var(--blue);width:17px;height:17px}
+@media (prefers-reduced-motion:reduce) {
+  :is(.workbench,.journal) :is(button,a,select){transition:none}
+}
+/* Monochrome masks inherit the state of the control, including disabled and focus states. */
+.fi-pulse {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M2 12h5l3-9 4 18 3-9h5'/></svg>")}
+.fi-server {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1m7-10h4m-4 10h4'/></svg>")}
+.fi-cpu {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3'/></svg>")}
+.fi-map {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16'/></svg>")}
+.fi-route {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm-2.5 2.5v7a3.5 3.5 0 1 0 7 0v-7a3.5 3.5 0 1 1 7 0V18m-3-3 3 3 3-3'/></svg>")}
+.fi-history {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3 5v5h5M3.5 10A9 9 0 1 1 4 16M12 7v5l3 2'/></svg>")}
+.fi-layers {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5'/></svg>")}
+.fi-go {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 3.5 21 12 5 20.5 8 12zM8 12h7'/></svg>")}
+.fi-book {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 3v18m4-13h5m-5 4h4'/></svg>")}
+.fi-refresh {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M20 4v6h-6M4 20v-6h6M4 9a8.5 8.5 0 0 1 16 1M4 14a8.5 8.5 0 0 0 16 1'/></svg>")}
+.fi-shield {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 2 4 5v6c0 5.3 3.5 8.8 8 11 4.5-2.2 8-5.7 8-11V5zM8.5 12l2.3 2.3L16 9'/></svg>")}
+.fi-code {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M7 7 2 12l5 5M17 7l5 5-5 5M14 4l-4 16'/></svg>")}
+.fi-upload {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 16V3M7 8l5-5 5 5M4 15v5h16v-5'/></svg>")}
+.fi-down {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'/></svg>")}
+.fi-box {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10'/></svg>")}
+.fi-target {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 2v5m0 10v5M2 12h5m10 0h5m-10 0h.1'/></svg>")}
+.fi-back {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M6 5v14M18 5 9 12l9 7z'/></svg>")}
+.fi-next {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M18 5v14M6 5l9 7-9 7z'/></svg>")}
+.fi-play {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M6 4v16l13-8Z'/></svg>")}
+.fi-pause, #wb-play[aria-pressed=true], .journal #play[aria-pressed=true] {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M7 5h3v14H7zM15 5h3v14h-3z'/></svg>")}
+.fi-rec {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-5 0a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'/></svg>")}
+.fi-monitor {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3 4h18v13H3zM8 21h8m-4-4v4'/></svg>")}
+.fi-brain {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 5C10 1 5 3 5 7c-3 1-4 6-1 8-1 5 5 8 8 4 3 4 9 1 8-4 3-2 2-7-1-8 0-4-5-6-7-2v14M5 7l3 2m11-2-3 2M4 15l4-2m12 2-4-2'/></svg>")}
+.fi-full {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M9 3H3v6M15 3h6v6M3 15v6h6m6 0h6v-6'/></svg>")}
+.fi-reset {--glyph:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3 5v5h5M3.5 10A9 9 0 1 1 5 17'/></svg>")}
+
+/* Both replay surfaces use the same cursor, XY slice and model status. */
+:is(.workbench,.journal) .cut-head {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.cut-head strong {font-size:14px;color:var(--ink);font-weight:650;white-space:nowrap}
+:is(.workbench,.journal) .cut-head strong::before {color:var(--blue)}
+:is(.workbench,.journal) .cut-head select {margin:0;font-size:12px;padding:3px 5px;width:auto;max-width:50%;height:29px;line-height:1.35}
+.cut-map canvas {display:block;width:100%;height:auto;border-radius:7px;background:var(--well);border:1px solid var(--line)}
+.cut-map output {display:block;color:#c9dbf4;font:12px/1.45 var(--mono);text-align:center;white-space:pre-wrap}
+.cut-head span {font-size:12px;color:var(--muted)}
+.cut-ai[data-state=pending] .cut-head span {color:#d5b6ff}
+.cut-ai[data-state=done] .cut-head span {color:var(--hi)}
+.cut-ai[data-state=failed] .cut-head span {color:var(--warn)}
+.cut-thought {
+  display:grid;gap:4px;overflow:auto;scrollbar-width:thin;padding:10px 11px;line-height:1.6;
+  background:var(--well);font-size:13px;color:#deebfb;white-space:pre-wrap;overflow-wrap:anywhere;
+  border-radius:7px;border-left:3px solid var(--edge);max-height:144px
+}
+.cut-ai[data-state=pending] .cut-thought {border-color:#ba95fa}
+.cut-ai[data-state=done] .cut-thought {border-color:var(--hi)}
+.cut-ai[data-state=idle] .cut-thought {color:var(--muted)}
+:is(.workbench,.journal) .cut-thought :is(small,p) {color:#abbfda;margin:0;font-size:12px}
+.cut-thought :empty {display:none}
+.cut-legend {font-size:11px;color:var(--muted)}
+.cut-legend::before {content:"";display:inline-block;border-top:7px solid #c8a5ff;border-inline:4px solid transparent;margin-right:4px;box-shadow:none}
+:is(#wb-strip,#height,.cut-range) {touch-action:none;user-select:none;cursor:ew-resize}
+:is(#wb-player,#playback) .cut-range {
+  display:block;appearance:none;width:100%;height:18px;padding:0;margin:0;
+  background:linear-gradient(90deg,var(--blue) var(--played,0%),var(--edge) var(--played,0%)) left center/100% 4px no-repeat;
+  accent-color:var(--blue);cursor:pointer;border:none;box-shadow:none
+}
+.cut-range::-webkit-slider-thumb {appearance:none;height:14px;width:14px;border-radius:50%;background:#d5eaff;border:3px solid #5b9aff;box-shadow:0 0 0 4px #5799ff28}
+.cut-range:active::-webkit-slider-thumb {box-shadow:0 0 0 6px #5799ff55}

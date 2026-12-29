@@ -1,12 +1,2 @@
 #pragma once
-
-namespace core {
-
-// Position and linear velocity use the local world frame.
-struct DroneState {
-    float x{}, y{}, z{};     // m
-    float vx{}, vy{}, vz{};  // m/s
-    float roll{}, pitch{}, yaw{}; // rad
-};
-
-} // namespace core
+#include "core/layer0_common/drone_state.hpp"

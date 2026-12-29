@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import json
 import random
+import shutil
 import subprocess
 import tempfile
 
@@ -13,6 +14,19 @@ TEX.mkdir(parents=True, exist_ok=True)
 
 def render(args, out):
     subprocess.run(["convert", *map(str, args), "-strip", "-depth", "8", "PNG24:" + str(out)], check=True)
+
+
+def face_tabs():
+    # Stroke labels avoid depending on a particular typeface at build time.
+    for face, strokes in {
+        "A": "polyline 197,108 230,22 263,108 line 208,80 252,80",
+        "B": "polyline 204,108 204,24 240,24 256,34 256,52 241,64 204,64 "
+             "polyline 241,64 258,76 258,96 244,108 204,108",
+        "C": "polyline 258,37 245,24 217,24 202,40 202,92 217,108 245,108 258,95",
+        "D": "polyline 204,108 204,24 236,24 257,44 257,88 236,108 204,108"
+    }.items():
+        render(["-size","460x132","xc:#184d65","-fill","none","-stroke","white",
+                "-strokewidth","13","-draw",strokes], TEX/f"face_{face}.png")
 
 
 def racks(folder):
@@ -48,7 +62,7 @@ ANIMALS = [
 ]
 
 
-def habitat(folder):
+def habitat(folder, animals=ANIMALS, output=None):
     # Rasterise at 1 px/mm then reduce once, keeping the physical dimensions.
     cmd = [ "-stroke", "#808080",
            "-strokewidth", "0.5", "-fill", "none"]
@@ -64,18 +78,19 @@ def habitat(folder):
     sheet = next(folder.rglob("动物体态*.png"))
     with tempfile.TemporaryDirectory() as tmp:
         ground = Path(tmp)/"ground.png"
-        subprocess.run(["gm","convert",next(folder.rglob("地貌图.png")), "-resize","5000x4000!", "-depth", "8",ground], check=True)
+        resize = ["gm", "convert"] if shutil.which("gm") else ["convert"]
+        subprocess.run([*resize,next(folder.rglob("地貌图.png")), "-resize","5000x4000!", "-depth", "8",ground], check=True)
         cmd.insert(0, ground)
         for name, (l,t,r,b) in CROPS.items():
             crop = f"{round((r-l)*4963/580)}x{round((b-t)*7019/820)}+{round(l*4963/580)}+{round(t*7019/820)}"
             subprocess.run(["convert", sheet, "-crop", crop, "+repage", "-fuzz", "10%",
                             "-transparent", "white", "-trim", "+repage", Path(tmp)/(name+".png")], check=True)
-        for name, x, y, rotation in ANIMALS:
+        for name, x, y, rotation in animals:
             side = 300 if name == "elephant" else 150
             cmd += ["(", Path(tmp)/(name+".png"), "-resize", f"{side}x{side}", "-background", "none",
                     "-rotate", rotation, "+repage", ")", "-gravity", "center",
                     "-geometry", f"{x-2500:+d}{2000-y:+d}", "-composite"]
-        render(cmd + ["-resize", "4000x3200!"], TEX/"habitat.png")
+        render(cmd + ["-resize", "4000x3200!"], output or TEX/"habitat.png")
 
 
 def track():
@@ -99,6 +114,7 @@ if __name__ == "__main__":
     parser.add_argument("qr", type=Path)
     parser.add_argument("wildlife", type=Path)
     args = parser.parse_args()
+    face_tabs()
     labels = racks(args.qr)
     track()
     habitat(args.wildlife)

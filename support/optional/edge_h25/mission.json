@@ -1,0 +1,11 @@
+{
+ "version":2,"id":"H25Survey",
+ "objective":"在虚拟场地选一种完整的地块巡查方案，巡查后引用观测证据提交动物总数。",
+ "requirements":["两种 observe 是互斥的整场巡查方案，只允许选一次。优先选短路线。","收到巡查结果后，结合汇总拼图检查证据，按 count 提交，refs 填 e1。"],
+ "skills":{
+  "rows":{"description":"按行蛇形覆盖并绕开禁飞区，复核目标，斜降返航","feed":true},
+  "cols":{"description":"按列蛇形覆盖并绕开禁飞区，复核目标，斜降返航","feed":true}
+ },
+ "outputs":{"total":{"type":"count","description":"可飞区已观测的动物总数","agree_on":"count"}},
+ "budget":{"depth":0,"calls":1,"decisions":3,"seconds":700,"model_seconds":80}
+}

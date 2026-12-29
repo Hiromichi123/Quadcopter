@@ -200,4 +200,4 @@ setInterval(() => {
     publishVelocity();
   }
 }, 50);
-connect();
+if (location.port!=='18771' && !new URLSearchParams(location.search).has('workbench')) connect();

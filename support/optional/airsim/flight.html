@@ -1,0 +1,93 @@
+<!doctype html><meta charset=utf-8><title>QuadAir · 动力学试飞</title>
+<style>body{background:#0b1117;color:#d3e1ee;font:16px system-ui;margin:3vh auto;width:min(94%,1240px)}header,section{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}section{background:#172430;padding:15px;border-radius:12px;margin:10px auto}b,a{color:#52dfbc}img{display:block;width:min(100%,75vh);aspect-ratio:4/3;object-fit:contain;margin:auto;background:#101923}button{color:white;background:#245977;padding:9px 16px;border:none;border-radius:6px;cursor:pointer}input{width:100%}small{color:#93afc8}main{display:grid;grid-template-columns:1.45fr 1fr;align-items:center;gap:20px}canvas,img{width:100%}aside{background:#101923;padding:12px;border-radius:12px}#step{margin:8px 0} @media(max-width:820px){main{display:block}aside{margin:8px 0}}</style>
+<header><h2>QuadAir · 2025 动力学试飞</h2><select id="picker" hidden></select><a id="back" href="/">返回观测台</a></header>
+<section><b id="phase">等待试飞</b><span id="info"></span></section><main><img id="photo" alt="等待机载相机"><aside><header>2025 巡查区<b id="cell"></b></header><canvas id="grid" width="800" height="640"></canvas><div id="step"></div><small>青线为实测航迹，灰格为禁飞区，红圈为起降点</small></aside></main><input type=range min=0 value=0 id="slider">
+<header><button id="play">回放本次飞行</button><button id="follow">最新帧</button><small>SimpleFlight · 下视相机 · 高度相对起飞点</small></header>
+<article id="agent" hidden><b>Agent · 决策与回执</b><div id="events" style="white-space:pre-line;line-height:1.7;font-variant-numeric:tabular-nums"></div></article>
+<div id="evidence" style="display:grid;grid-template-columns:1fr 1fr"></div>
+<style>article,select{background:#172430;color:#d3e1ee;padding:12px;border-radius:9px;margin:12px 0;font:inherit}figure{margin:12px}figure img{max-height:48vh}figcaption{text-align:center}</style>
+<!-- OFFLINE -->
+<script>
+let rows=[],live=true,play=0,prev='';
+const el=id=>document.getElementById(id);
+function grid(i,d){
+const g=el('grid').getContext('2d'); g.clearRect(0,0,800,640);
+g.font='23px sans-serif';g.textAlign='center';g.lineWidth=2;
+for(let x=1;x<=9;x++)for(let y=1;y<=7;y++){
+let a=x*80,b=640-y*80,c='A'+x+'B'+y;
+g.fillStyle=c===d.cell?'#137961':y===3&&x>=3&&x<=5?'#637282':'#182838';
+g.fillRect(a-39,b-39,78,78);g.fillStyle='#c4dfef';
+if(y===7)g.fillText('A'+x,a,31);if(x===1)g.fillText('B'+y,20,b+7)}
+g.beginPath();g.strokeStyle='#ff766c';g.arc(720,560,34,0,7);g.lineWidth=5;g.stroke();
+el('cell').textContent=d.cell||'无定位';
+el('step').textContent=d.step?d.step+'　('+d.x.toFixed(2)+', '+d.y.toFixed(2)+') m':'';
+if(d.cell){
+g.beginPath();g.strokeStyle='#52dfbc';for(let j=0;j<=i;j++)g.lineTo(rows[j].x*160,640-rows[j].y*160);g.stroke();
+g.beginPath();g.fillStyle='#ffe085';g.arc(d.x*160,640-d.y*160,10,0,7);g.fill()}}
+function draw(i){let d=rows[i];if(!d)return;let key=d.run+'/'+i;if(key!==prev){el('photo').src=bundle?shots[i]:'/shot/'+key;prev=key}
+grid(i,d);agent(d);el('slider').value=i;el('phase').textContent=(live?'最新记录':'回放')+' · '+({decision:'悬停等待决策',ready:'就绪',takeoff:'起飞',inspect:'视觉检查',go_to_target:'航点飞行',track_velocity:'速度控制',hold_position:'悬停',recovery:'保护降落',climb:'起飞',hover:'悬停',land:'降落',done:'已落地'})[d.phase];
+el('info').textContent=d.t.toFixed(1)+' s　高度 '+d.h.toFixed(2)+' m　垂直速度 '+d.vz.toFixed(2)+' m/s　距起飞点 '+d.drift.toFixed(3)+' m'}
+const bundle=el('bundle')?JSON.parse(el('bundle').textContent):null;
+let events=[],shots=[];
+function agent(d){
+  const panel=el('agent');
+  panel.hidden=!events.length;
+  if(panel.hidden)return;
+  const lines=[];
+  let pending=false;
+  for(const [ms,kind,v] of events){
+    if(ms>d.t*1000 && d.phase!=='done' && !live)break;
+    let text='';
+    if(kind==='request'){pending=true;continue}
+    if(kind==='decision'){
+      pending=false;
+      text=v.tool==='submit'?'提交数量 '+v.value+'　证据 '+v.refs.join(' + '):
+        v.tool==='stop'?'停止 · '+v.reason:v.tool+' · '+v.skill;
+    }else if(kind==='receipt' && v.cell){
+      const o=v.objects?.[0],off=o?.offset_px;
+      text=v.cell+' 检出 '+v.count+' 个'+(off?'　向右 '+off.right+' px，向上 '+off.up+' px':'');
+    }else if(kind==='finish'){pending=false;text='结果 · '+v.code}
+    if(text)lines.push((ms/1000).toFixed(2)+' s　'+text);
+  }
+  el('events').textContent=lines.join('\n')+(pending?'\n模型推理中…':'');
+}
+async function pull(){
+  try{
+    if(!live)return;
+    const [r,s]=await Promise.all([fetch('/flight-data'),fetch('/state')]);
+    if(!r.ok)return;
+    const data=await r.json(),trace=s.ok?(await s.json()).trace:null;
+    if(!live || !data.length)return;
+    rows=data;
+    events=trace?.file==='flight-'+rows[0].run+'.jsonl'?trace.events:[];
+    el('slider').max=rows.length-1;
+    draw(rows.length-1);
+  }catch{el('phase').textContent='观测连接中断，正在重试'}
+  finally{setTimeout(pull,live?500:1500)}
+}
+el('slider').oninput=e=>{live=false;play++;draw(+e.target.value)};
+el('follow').onclick=()=>{live=!bundle;play++;draw(rows.length-1)};
+el('play').onclick=()=>{live=false;let n=++play;rows.forEach((r,i)=>setTimeout(()=>{if(n===play)draw(i)},r.t*1000))};
+if(bundle){
+  live=false;
+  el('back').hidden=true;
+  el('follow').textContent='查看结果';
+  const picker=el('picker');
+  picker.hidden=false;
+  bundle.forEach((run,i)=>picker.add(new Option(run.title,i)));
+  picker.onchange=()=>{
+    play++;
+    const run=bundle[picker.selectedIndex];
+    rows=run.rows;shots=run.shots;events=run.events;
+    el('slider').max=rows.length-1;
+    el('evidence').replaceChildren();
+    for(const item of run.evidence){
+      const figure=document.createElement('figure'),img=new Image(),cap=document.createElement('figcaption');
+      img.src=item.src;img.style.aspectRatio='3/4';cap.textContent=item.caption;
+      figure.append(img,cap);el('evidence').append(figure);
+    }
+    draw(rows.length-1);
+  };
+  picker.onchange();
+}else pull();
+</script>

@@ -1,0 +1,21 @@
+{
+  "version":2,
+  "id":"grid_marker_check",
+  "objective":"起飞巡查红色圆形起降标记。先从远处观察，按画面中红圈中心偏移较大的轴靠近一格复核，报告两次均确认的红圈数量，最后返航降落。",
+  "requirements":[
+    "机载图像上方为前进方向（地图 X 正向，向东），左方为地图 Y 正向（向北）。",
+    "首帧唯一目标的 dominant_direction 为 right 时必须选 south，为 up 时必须选 east，其他情况停止。",
+    "复核后引用两次观测提交一个数量，不重复累计同一标记。"
+  ],
+  "skills":{
+    "survey":{"stage":1,"description":"起飞至 A7B2 获取第一帧红圈观测","sim_view":"survey.json"},
+    "east":{"stage":2,"description":"仅适用 up，向东移一格至 A8B2，复核红圈","sim_view":"east.json"},
+    "south":{"stage":2,"description":"仅适用 right，向南移一格至 A7B1，复核红圈","sim_view":"south.json"},
+    "home":{"description":"返回 A9B1 并降落上锁","sequence":"home.json"}
+  },
+  "outputs":{
+    "markers":{"type":"count","description":"两次观测一致的红圈数量","min_evidence":2,"agree_on":"count"},
+    "landing":{"type":"receipt","description":"返航降落执行回执","sources":["home"]}
+  },
+  "budget":{"depth":0,"calls":3,"decisions":6,"seconds":120,"model_seconds":15}
+}

@@ -14,7 +14,15 @@ def catalog(state, node):
     tools = {}
     if sum(state.usage.values()) >= state.mission.limits["calls"]:
         return tools
+    # A successful inspection advances exactly one stage. Alternatives expire together.
+    simulated = any("sim_view" in s for s in state.mission.skills.values())
     for name, skill in state.mission.skills.items():
+        if simulated:
+            if "sim_view" in skill and skill["stage"] != 1 + len(state.evidence):
+                continue
+            if "sequence" in skill and any(state.mission.outputs[k]["type"] != "receipt"
+                                           for k in state.pending(node)):
+                continue
         left = skill.get("limit", 1) - state.usage.get(name, 0)
         if left <= 0 or name in state.exhausted:
             continue
@@ -56,9 +64,14 @@ class Runner:
     """Run a frozen v1 plan with the existing C++ runner, never a model-supplied command."""
     name = "ros"
 
-    def __init__(self, mission, allow_sequence=False, params=None, validate_only=False):
+    def __init__(self, mission, allow_sequence=False, params=None, validate_only=False, *, sim_dir=None):
         from ament_index_python.packages import get_package_prefix
 
+        self.validate_only = validate_only
+        self.sim_dir = sim_dir
+        simulated = any("sim_view" in s for s in mission.skills.values())
+        if not validate_only and simulated != (sim_dir is not None):
+            raise ValueError("simulation skills require the dedicated AirSim adapter")
         if mission.skills.keys() != mission.plans.keys():
             raise ValueError("ROS backend only accepts inspect and sequence skills")
         if not validate_only and not allow_sequence and any("sequence" in s for s in mission.skills.values()):
@@ -74,12 +87,16 @@ class Runner:
                                stdout=subprocess.DEVNULL)
 
     def call(self, skill, index, node, remaining):
+        if self.validate_only:
+            raise Halt("VALIDATE_ONLY", "validation cannot dispatch commands")
         plan = self.mission.plans[skill]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "plan.json"
             result = Path(folder) / "result.json"
             path.write_text(encode(plan), encoding="utf-8")
             args = [self.binary, "--report", result, path, "--ros-args"]
+            if self.sim_dir is not None:
+                args += ["-r", "__ns:=/quad_sim", "-p", f"history_dir:={self.sim_dir}"]
             if self.params:
                 args += ["--params-file", self.params]
             args += ["-p", f"planner.node_id:={node}", "-p", f"planner.timeout_ms:={max(1,int(remaining*1000))}"]

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿<!DOCTYPE html>
+<!DOCTYPE html>
 
 <html lang="zh-CN">
 <head>
@@ -11,7 +11,7 @@
       // 跳转条件:UA 含移动标识 ∨ 多点触屏+粗指针 ∨ 窗口宽度 ≤ 768px
       // URL 加 ?force 可强制停留(用于桌面调试移动版布局)
       (function () {
-        if (/[?&]force\b/.test(location.search)) return;
+        if (/[?&](?:gazebo|workbench|force)\b/.test(location.search)) return;
         var touch  = navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches;
         var narrow = window.innerWidth <= 768;
         var mobile = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || touch || narrow;
@@ -37,12 +37,85 @@
       }
     </script>
 <link href="./brain/brain.css?v=20261127placeholder" rel="stylesheet"/><link href="./brain/yolo.css?v=20261112a" rel="stylesheet"/><link rel="stylesheet" href="/css/tracked-drive.css?v=integration1">
-<script type="module" src="/js/tracked-drive.js?v=20261127sameorigin"></script>
-<link rel="stylesheet" href="./brain/gazebo.css"/>
+<script type="module" src="/js/tracked-drive.js?v=agx1"></script>
+<link rel="stylesheet" href="./brain/gazebo.css?v=survey1"/>
+<link rel="stylesheet" href="/css/flight-ui.css?v=cursor1"/>
+<link rel="stylesheet" href="./css/workbench.css?v=cursor1"/>
 </head>
 <body class="sim-off unified-web">
+<dialog id="wb-journal-panel" aria-label="飞行日志和三维复现">
+  <iframe title="本机飞行日志" referrerpolicy="no-referrer"></iframe>
+  <button id="wb-journal-close" title="关闭飞行日志" aria-label="关闭飞行日志">×</button>
+</dialog>
+<script type="module" src="./js/flight-entry.js?v=journal1"></script>
 <main id="app">
 <section aria-label="机器人本体控制单元视图" class="viewport" data-unified-visual="simulation">
+<header id="wb-bar" class="wb" hidden>
+  <button id="wb-fold" aria-controls="control-panel" aria-expanded="true" title="收起左侧面板" aria-label="切换监控面板"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14"/></svg></button>
+  <select id="wb-scope" aria-label="工作模式" disabled>
+    <option value="local">本机仿真</option>
+    <option value="edge">AGX 仿真</option>
+    <option value="bench">实机监测</option>
+  </select>
+  <div class="wb-switch" role="group" aria-label="仿真与回放">
+    <button data-engine="gazebo">Gazebo</button>
+    <button data-engine="airsim">UE5 + AirSim</button>
+    <button data-engine="h25" hidden>H25 联调</button>
+    <button data-engine="replay">回放</button>
+  </div>
+  <button class="fi fi-book" id="wb-journal" aria-haspopup="dialog" title="按架次查看飞行日志与三维复现">飞行日志</button>
+  <span id="wb-chip">连接中</span>
+  <button id="wb-record" title="录制当前仿真画面" disabled>● 录制</button>
+  <button id="wb-right" title="切换仿真控制栏" aria-label="切换仿真控制栏" aria-controls="wb-controls" aria-expanded="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M13 3v14"/></svg></button>
+</header>
+<aside id="wb-controls" aria-label="仿真和记录" hidden></aside>
+<template id="wb-preview-template">
+  <div id="wb-preview" class="wb">
+    <div class="wb-map-heading"><span class="fi fi-map">场地预览</span><b id="wb-map-title"></b><small id="wb-size"></small></div>
+    <div id="wb-map-area">
+      <div id="wb-map">
+        <img id="wb-field" alt="赛题场地图" draggable="false"/>
+        <svg id="wb-grid" viewBox="0 0 1000 800" aria-label="网格和任务预览" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+    <div id="wb-map-footer">
+      <div id="wb-layers"><label><input type="checkbox" checked id="wb-cells">网格</label><label><input type="checkbox" checked id="wb-route">计划航线</label><span>禁飞区</span></div>
+      <output id="wb-inspect"></output>
+    </div>
+  </div>
+</template>
+<div id="wb-toast" role="alert" hidden></div>
+<section class="wb" id="wb-stage" hidden>
+  <div id="wb-caption"></div>
+  <div id="wb-screen">
+    <div id="wb-edge-screen" hidden>
+      <div class="wb-edge-title"><small id="wb-edge-type"></small><h2 id="wb-edge-title"></h2><p id="wb-edge-sub"></p></div>
+      <div id="wb-edge-cards"></div>
+      <div id="wb-hardware" hidden></div>
+      <img id="wb-edge-grid" hidden alt="2025 地块覆盖与 Point-LIO 飞行轨迹"/>
+      <div id="wb-edge-map" hidden></div>
+      <p id="wb-edge-foot"></p>
+    </div>
+    <canvas id="wb-track" width="360" height="288" aria-label="2025 格点航迹" hidden></canvas>
+    <img id="wb-image" crossorigin="anonymous" hidden alt="仿真画面"/>
+    <img id="wb-replay-image" alt="所选时刻的记录画面" hidden/>
+    <span id="wb-camera-time" hidden></span>
+    <div id="wb-blank"><b>UE5 + AirSim</b><span>选择右侧场景，然后启动引擎</span></div>
+  </div>
+  <div id="wb-player" hidden>
+    <div class="wb-axis"><span id="wb-axis-label">相对高度</span><span class="cut-legend" title="紫色为请求，蓝色为返回">推理</span><span id="wb-time"></span></div>
+    <canvas id="wb-strip" width="1600" height="92" title="拖动定位并暂停" aria-label="回放时间与高度轨迹"></canvas>
+    <input class="cut-range" type="range" min="0" max="0" step=".001" value="0" id="wb-seek" aria-label="回放进度"/>
+    <div class="wb-transport">
+      <button class="fi fi-back" id="wb-back" title="上一帧 (←)" aria-label="上一帧"></button>
+      <button class="fi fi-play primary" id="wb-play" title="空格播放或暂停" aria-pressed="false">播放</button>
+      <button class="fi fi-next" id="wb-next" title="下一帧 (→)" aria-label="下一帧"></button>
+      <select id="wb-speed" aria-label="回放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <span id="wb-sample-time"></span>
+    </div>
+  </div>
+  <div id="wb-hud"></div>
+</section>
 <canvas id="scene"></canvas>
 <div class="loading-overlay" id="loading-overlay">
 <div class="loading-spinner"></div>
@@ -59,6 +132,18 @@
 </div>
 <div class="topbar">
 <div class="brand">机器人本体控制单元 <span class="brand-sub">JJJS-MCC-M1</span></div>
+<button id="airsim-open" class="ros-btn" type="button" hidden>AirSim 观测台</button>
+<dialog id="airsim-panel" aria-label="AirSim 观测台" style="width:96vw;height:92vh;max-width:96vw;max-height:92vh;padding:0;background:#101923;color:#d3e1ee;border:1px solid #466478">
+  <div style="display:flex;align-items:center;gap:.6em;padding:.6em;flex-wrap:wrap">
+    <strong>AirSim</strong>
+    <button class="ros-btn" type="button" data-airsim-page="/airsim/">相机与推理</button>
+    <button class="ros-btn" type="button" data-airsim-page="/airsim/flight">实时航迹</button>
+    <button class="ros-btn" type="button" data-airsim-page="/airsim/replay">2025 回放</button>
+    <form method="dialog" style="margin-left:auto"><button class="ros-btn">返回控制台</button></form>
+  </div>
+  <iframe id="airsim-frame" title="AirSim 观测台" style="width:100%;height:calc(100% - 3.4rem);border:0"></iframe>
+</dialog>
+<script src="./js/airsim-panel.js" defer></script>
 <div id="gz-brand">Gazebo Classic <span>仿真工作区</span></div>
 <div class="load-status" id="load-status">读取机器人模型...</div>
 <span class="ros-status ros-offline" id="ros-status" title="遥测通道:原生 /ws(速度/电量/状态)">未连接</span>
@@ -103,18 +188,18 @@
   <div class="gz-toolbar">
     <strong id="gz-world-title">Gazebo Classic</strong>
     <span id="gz-clock"></span>
-    <button data-gz="play" disabled>运行</button>
-    <button data-gz="pause" disabled>暂停</button>
-    <button data-gz="step" disabled>单步</button>
-    <button data-gz="reset" disabled>重置</button>
-    <button id="gz-full">全屏</button>
+    <button class="fi fi-play" data-gz="play" disabled>运行</button>
+    <button class="fi fi-pause" data-gz="pause" disabled>暂停</button>
+    <button class="fi fi-next" data-gz="step" disabled>单步</button>
+    <button class="fi fi-reset" data-gz="reset" disabled>重置</button>
+    <button class="fi fi-full" id="gz-full">全屏</button>
   </div>
   <div id="gz-stage">
     <canvas id="gz-canvas" aria-label="Gazebo 三维场景"></canvas>
     <div id="gz-empty"><strong>选择一个 Gazebo 世界</strong><span>从右侧加载地图，或连接已运行的仿真。</span></div>
     <div id="gz-views" hidden>
       <button id="gz-inside" hidden>室内</button><button id="gz-fit">全景</button><button id="gz-top">俯视</button>
-      <button id="gz-focus">聚焦</button><label><input type="checkbox" id="gz-follow"/>跟随</label>
+      <button id="gz-focus">聚焦</button><button id="gz-net" hidden title="切换五面、四周或隐藏。只改变观察画面，碰撞始终生效。">防护网 · 五面</button><button id="gz-down" hidden aria-pressed="false">下视</button><label><input type="checkbox" id="gz-follow"/>跟随</label>
     </div>
     <figure id="gz-preview" hidden>
       <canvas id="gz-optical" aria-label="Three.js 光照相机" hidden></canvas>
@@ -125,6 +210,7 @@
     </figure>
     <div id="gz-hud"></div>
   </div>
+  <div class="wb-only" id="wb-gz-flight" hidden></div>
   <div class="gz-bottom"><span id="gz-count"></span><span>拖动旋转 · 右键平移 · 滚轮缩放 · 单击选中</span></div>
 </section>
 <div class="brain-visual" data-brain-visual="camera" hidden="" id="brain-visual-camera"><section class="camera-section">
@@ -243,11 +329,20 @@
 <p><a id="jt16-legacy-link" href="#">打开 JT16 避障规划与录制</a></p></section>
 
 <div class="control-tabs-wrap">
+<div class="wb-only" id="wb-brand">
+  <span class="quad-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1">
+    <path d="M12.8 6.7A5.45 5.45 0 1 0 6.7 12.8M19.2 6.7A5.45 5.45 0 1 1 25.3 12.8M12.8 25.3A5.45 5.45 0 1 1 6.7 19.2M19.2 25.3A5.45 5.45 0 1 0 25.3 19.2"/>
+    <path d="M7.6 7.6 24.4 24.4M24.4 7.6 7.6 24.4" stroke-width="2.9"/><path fill="currentColor" d="M16 10.8 20.2 19H11.8Z"/>
+  </svg></span>
+  <b>Quadcopter</b><button id="wb-tools" aria-expanded="false" title="展开原控制台工具">更多工具</button>
+</div>
 <div aria-label="功能分组" class="control-tabs-groupbar" role="tablist">
-<button aria-selected="true" class="tabs-group-btn active" data-tab-group="system" type="button">⚙ 系统</button>
-<button aria-selected="false" class="tabs-group-btn" data-tab-group="brain" type="button">大脑</button>
-<button aria-selected="false" class="tabs-group-btn" data-tab-group="gazebo" aria-controls="gazebo-controls" type="button">Gazebo 仿真</button></div>
+<button aria-selected="true" class="fi fi-monitor tabs-group-btn active" data-tab-group="system" type="button">系统</button>
+<button aria-selected="false" class="fi fi-brain tabs-group-btn" data-tab-group="brain" type="button">大脑</button>
+<button aria-selected="false" class="tabs-group-btn" data-tab-group="gazebo" aria-controls="gazebo-controls" type="button">Gazebo 仿真</button>
+</div>
 <div aria-label="控制方式" class="control-tabs" data-group-tabs="system" role="tablist">
+<button class="wb-only" data-control-tab="brain-host">工作站</button>
 <button aria-controls="terminal-control-view" aria-selected="true" class="active" data-control-tab="terminal" id="terminal-tab" role="tab">系统终端</button>
 <button aria-controls="system-control-view" aria-selected="false" data-control-tab="system" id="system-tab" role="tab">系统管理</button>
 <button aria-controls="syslog-control-view" aria-selected="false" data-control-tab="syslog" id="syslog-tab" role="tab">系统日志</button>
@@ -259,22 +354,228 @@
 <button aria-controls="battery-control-view" aria-selected="false" data-control-tab="battery" id="battery-tab" role="tab">电池</button>
 <button aria-controls="about-control-view" aria-selected="false" data-control-tab="about" id="about-tab" role="tab">关于</button><button aria-controls="platform-control-view" aria-selected="false" data-control-tab="platform" id="platform-tab" role="tab">平台管理</button>
 </div>
-<div aria-label="大脑功能" class="control-tabs" data-group-tabs="brain" hidden="" role="tablist"><button aria-controls="brain-helmet-control-view" aria-selected="false" data-control-tab="brain-helmet" id="brain-helmet-tab" role="tab" type="button">作业监护</button><button aria-controls="brain-mission-control-view" aria-selected="false" data-control-tab="brain-mission" id="brain-mission-tab" role="tab" type="button">任务状态</button><button aria-controls="brain-mission-mgr-control-view" aria-selected="false" data-control-tab="brain-mission-mgr" id="brain-mission-mgr-tab" role="tab" type="button">任务管理</button><button aria-controls="brain-avoidance-control-view" aria-selected="false" data-control-tab="brain-avoidance" id="brain-avoidance-tab" role="tab" type="button">避障</button><button aria-controls="brain-maps-control-view" aria-selected="false" data-control-tab="brain-maps" id="brain-maps-tab" role="tab" type="button">地图管理</button><button aria-controls="brain-slam-control-view" aria-selected="false" data-control-tab="brain-slam" id="brain-slam-tab" role="tab" type="button">SLAM · Point-LIO</button><button aria-controls="brain-dog-control-view" aria-selected="false" data-control-tab="brain-dog" id="brain-dog-tab" role="tab" type="button">dog_node</button><button aria-controls="brain-voice-control-view" aria-selected="false" data-control-tab="brain-voice" id="brain-voice-tab" role="tab" type="button">语音生成</button><button aria-controls="brain-peripherals-control-view" aria-selected="false" data-control-tab="brain-peripherals" id="brain-peripherals-tab" role="tab" type="button">外设状态</button><button aria-controls="brain-debug-control-view" aria-selected="false" data-control-tab="brain-debug" id="brain-debug-tab" role="tab" type="button">调试</button><button aria-controls="brain-rosdebug-control-view" aria-selected="false" data-control-tab="brain-rosdebug" id="brain-rosdebug-tab" role="tab" type="button">话题调试</button><button aria-controls="brain-telemetry-control-view" aria-selected="false" data-control-tab="brain-telemetry" id="brain-telemetry-tab" role="tab" type="button">传感器数据</button><button aria-controls="brain-analysis-control-view" aria-selected="false" data-control-tab="brain-analysis" id="brain-analysis-tab" role="tab" type="button">智能分析</button><button aria-controls="brain-deploy-control-view" aria-selected="false" data-control-tab="brain-deploy" id="brain-deploy-tab" role="tab" type="button">算法布控</button><button aria-controls="brain-models-control-view" aria-selected="false" data-control-tab="brain-models" id="brain-models-tab" role="tab" type="button">模型管理</button></div></div>
+<div aria-label="大脑功能" class="control-tabs" data-group-tabs="brain" hidden="" role="tablist"><button class="wb-only" data-control-tab="brain-inference">模型推理</button><button aria-controls="brain-helmet-control-view" aria-selected="false" data-control-tab="brain-helmet" id="brain-helmet-tab" role="tab" type="button">作业监护</button><button aria-controls="brain-mission-control-view" aria-selected="false" data-control-tab="brain-mission" id="brain-mission-tab" role="tab" type="button">任务状态</button><button aria-controls="brain-mission-mgr-control-view" aria-selected="false" data-control-tab="brain-mission-mgr" id="brain-mission-mgr-tab" role="tab" type="button">任务管理</button><button aria-controls="brain-avoidance-control-view" aria-selected="false" data-control-tab="brain-avoidance" id="brain-avoidance-tab" role="tab" type="button">避障</button><button aria-controls="brain-maps-control-view" aria-selected="false" data-control-tab="brain-maps" id="brain-maps-tab" role="tab" type="button">地图管理</button><button aria-controls="brain-slam-control-view" aria-selected="false" data-control-tab="brain-slam" id="brain-slam-tab" role="tab" type="button">SLAM · Point-LIO</button><button aria-controls="brain-dog-control-view" aria-selected="false" data-control-tab="brain-dog" id="brain-dog-tab" role="tab" type="button">dog_node</button><button aria-controls="brain-voice-control-view" aria-selected="false" data-control-tab="brain-voice" id="brain-voice-tab" role="tab" type="button">语音生成</button><button aria-controls="brain-peripherals-control-view" aria-selected="false" data-control-tab="brain-peripherals" id="brain-peripherals-tab" role="tab" type="button">外设状态</button><button aria-controls="brain-debug-control-view" aria-selected="false" data-control-tab="brain-debug" id="brain-debug-tab" role="tab" type="button">调试</button><button aria-controls="brain-rosdebug-control-view" aria-selected="false" data-control-tab="brain-rosdebug" id="brain-rosdebug-tab" role="tab" type="button">话题调试</button><button aria-controls="brain-telemetry-control-view" aria-selected="false" data-control-tab="brain-telemetry" id="brain-telemetry-tab" role="tab" type="button">传感器数据</button><button aria-controls="brain-analysis-control-view" aria-selected="false" data-control-tab="brain-analysis" id="brain-analysis-tab" role="tab" type="button">智能分析</button><button aria-controls="brain-deploy-control-view" aria-selected="false" data-control-tab="brain-deploy" id="brain-deploy-tab" role="tab" type="button">算法布控</button><button aria-controls="brain-models-control-view" aria-selected="false" data-control-tab="brain-models" id="brain-models-tab" role="tab" type="button">模型管理</button></div></div>
 
+<section class="wb wb-only" id="wb-edge-panel" hidden>
+  <div id="wb-rig">
+    <h2>2025 · 野生动物巡查</h2>
+    <p>固定机顶 MID-360，板端 Point-LIO 定位。联调使用独立的 Gazebo 世界，不沿用预览中的挂载修改。</p>
+    <label for="wb-schedule">决策策略</label>
+    <select id="wb-schedule" disabled>
+      <option value="adaptive">按需复核</option>
+      <option value="agent">原始 Agent · 对照</option>
+    </select>
+    <p id="wb-policy-hint"></p>
+    <button id="wb-static" disabled>静态测试 · 60 格</button>
+    <button id="wb-sitl" class="primary" disabled>执行 H25 仿真任务</button>
+    <p id="wb-sitl-state"></p>
+    <div id="wb-dispatch" hidden>
+      <h2>调度记录 <small id="wb-policy-name"></small></h2>
+      <div id="wb-budget"></div>
+      <progress id="wb-review-time" aria-label="视觉复核时间用量"></progress>
+      <div id="wb-review-note"></div>
+      <div id="wb-aim-note"></div>
+      <div id="wb-latency"></div>
+      <ol id="wb-trace"></ol>
+    </div>
+    <h2>板端回执</h2>
+    <div id="wb-result"></div>
+    <details><summary>运行明细</summary><pre id="wb-edge-result"></pre></details>
+    <details><summary>联调日志</summary><pre id="wb-edge-log"></pre></details>
+  </div>
+  <div id="wb-bench">
+    <h2>装机检查 <small>只读</small></h2>
+    <p>核对板端配置、设备节点和雷达网络。不打开串口和相机，不发送飞行指令。</p>
+    <button id="wb-doctor" class="primary" disabled>检查设备</button>
+    <p id="wb-check-time"></p>
+    <div id="wb-issues"></div>
+    <h2>最近台架报告</h2>
+    <div id="wb-reports"></div>
+    <details><summary>原始回显</summary><pre id="wb-bench-json"></pre></details>
+  </div>
+  <p id="wb-activity" role="status"></p>
+</section>
+<section class="brain-panel wb" data-brain-panel="host" hidden>
+  <section id="wb-node">
+    <div class="wb-device"><strong>Jetson AGX Orin</strong><span id="wb-peer">未连接</span></div>
+    <div class="wb-device"><small id="wb-link"></small><button id="wb-connect" disabled>连接</button></div>
+    <div id="wb-node-data" hidden>
+      <div id="wb-node-meters"></div>
+      <div id="wb-node-values"></div>
+      <div id="wb-processes"></div>
+    </div>
+    <p id="wb-link-error" role="status"></p>
+  </section>
+  <div id="wb-sim-data">
+  <h2><span class="fi fi-pulse">飞行遥测</span> <small id="wb-flight-label">等待场景</small></h2>
+  <div id="wb-instruments">
+    <div id="wb-values"></div>
+    <div id="wb-profile" hidden><canvas id="wb-height" width="560" height="104" aria-label="飞行高度曲线"></canvas><small id="wb-profile-label"></small></div>
+  </div>
+  </div>
+  <h2><span class="fi fi-server">运行服务</span></h2><div id="wb-services"></div>
+  <h2><span class="fi fi-cpu">工作站资源</span> <small id="wb-disk"></small></h2>
+  <div id="wb-resources"></div>
+  <details id="wb-logs"><summary>最近日志</summary><pre id="wb-log"></pre></details>
+</section>
+<section class="brain-panel wb" data-brain-panel="inference" hidden>
+  <div id="wb-model-tools">
+  <h2><span class="fi fi-cpu" id="wb-model-name">Qwen3-VL · 8B</span><small id="wb-spec">Q8 · 16K</small></h2>
+  <div id="wb-model-host"></div>
+  <div id="wb-remote-tools" hidden>
+    <select id="wb-model-size" aria-label="AGX 目标模型">
+      <option value="auto">自动 · 优先复用当前模型</option>
+      <option value="8b">8B Instruct · Q8_0</option>
+      <option value="30b">30B-A3B Instruct · Q4_K_M</option>
+    </select>
+    <p id="wb-advice"></p>
+    <div class="wb-row"><button id="wb-apply" class="primary" disabled>启动模型</button><button id="wb-stop" disabled>关闭模型</button></div>
+    <div id="wb-model-job" role="status"></div>
+  </div>
+  <div id="wb-local-tools">
+  <div class="wb-row"><button data-op="model" class="primary">启动模型</button><button data-op="stop-model">关闭模型</button></div>
+  </div>
+  <p id="wb-slot"></p>
+  <div id="wb-brain-stats"></div>
+  <div id="wb-brain-work" hidden></div>
+  <details id="wb-model-logs" hidden><summary>AGX 模型日志</summary><pre id="wb-llama"></pre></details>
+  <div id="wb-analyze">
+  <label>当前画面分析<textarea rows="3" id="wb-prompt" maxlength="1500">识别画面中的主要目标，说明数量、相对位置和不确定之处。</textarea></label>
+  <button id="wb-infer">分析当前帧</button>
+  <p>仅返回分析结果，不向飞机发送动作。</p>
+  </div>
+  </div>
+  <div id="wb-answer" class="wb-data"></div>
+  <h2 id="wb-events-label">任务决策与回执</h2>
+  <div id="wb-events"></div>
+  <p id="wb-trace-note"></p>
+</section>
+<section class="brain-panel wb" data-brain-panel="air" hidden>
+  <h2>UE5 · AirSim</h2>
+  <select aria-label="AirSim 场景" id="wb-world">
+    <option value="flight">2025 · 网格巡查 / 动力学</option>
+    <option value="2024">2024 · 立体货架 / 静态观测</option>
+    <option value="2025">2025 · 网格巡查 / 静态观测</option>
+    <option value="2026">2026 · 空地协同 / 静态观测</option>
+  </select>
+  <div class="wb-row"><button data-op="launch" class="primary">启动场景</button><button data-op="stop-ue">关闭 UE5</button></div>
+  <p id="wb-ue-status"></p>
+  <div class="wb-row" id="wb-cameras"><button data-view="follow">跟随视角</button><button data-view="down">机载下视</button></div>
+  <div id="wb-tasks">
+    <h2><span class="fi fi-route">模拟飞行</span></h2>
+    <select id="wb-task" aria-label="仿真任务"><option value="static">静态 JSON · 巡查返航</option><option value="agent">Agent · 红圈复核与返航</option></select>
+    <p id="wb-task-info"></p>
+    <div id="wb-air-summary"></div>
+    <button data-op="mission" class="primary">执行任务</button>
+    <p id="wb-task-state"></p>
+  </div>
+  <h2>实时数据</h2><div id="wb-air-data" class="wb-data"></div>
+  <details><summary>引擎与任务日志</summary><pre id="wb-ue-log"></pre></details>
+</section>
+<section class="brain-panel wb" data-brain-panel="library" hidden>
+  <h2><span class="fi fi-history">录制与回放</span> <button id="wb-refresh">刷新</button></h2>
+  <div id="wb-cuts" hidden>
+    <div class="cut-map" id="wb-slice" aria-label="位置切片"></div>
+    <div class="cut-ai" id="wb-inference" aria-label="推理快照"></div>
+  </div>
+  <p>拖动定位 · 空格播放或暂停 · ← / → 逐帧</p>
+  <select id="wb-filter" aria-label="筛选记录"><option value="">全部记录</option><option value="Gazebo">Gazebo</option><option value="AirSim">AirSim</option><option value="record/">手动录制</option><option value="flight/">飞行任务</option></select>
+  <div id="wb-library"></div>
+  <div id="wb-details" hidden>
+    <h2>回放数据 <small id="wb-frame-index"></small></h2>
+    <div id="wb-chapters"></div>
+    <div class="wb-row"><button id="wb-export">导出时间线 JSON</button></div>
+    <details><summary>当前帧数据</summary><pre id="wb-row"></pre></details>
+  </div>
+  <a href="/airsim/replay" target="_blank" rel="noopener">打开 2025 离线报告 ↗</a>
+</section>
 <div class="brain-panel gz" id="gazebo-controls" data-brain-panel="gazebo" hidden role="tabpanel">
+  <nav class="wb-only" id="wb-panes" aria-label="Gazebo 工具">
+    <button data-pane="mission" aria-pressed="true">任务</button><button data-pane="payload" aria-pressed="false">挂载</button><button data-pane="view" aria-pressed="false">视图</button><button data-pane="edit" aria-pressed="false">编辑</button>
+  </nav>
   <div id="gz-message" role="status" aria-live="polite">正在读取仿真资源…</div>
   <a id="gz-local" href="http://127.0.0.1:18771/?gazebo" target="_blank" rel="noopener" hidden>打开本机仿真控制台 ↗</a>
-  <section>
-    <div class="gz-row"><h2>世界地图</h2><button id="gz-scan">刷新文件</button></div>
-    <input id="gz-world-search" type="search" placeholder="搜索 .world / .sdf" aria-label="搜索地图"/>
+  <section data-tool="mission">
+    <div class="gz-row"><h2><span class="fi fi-map">世界地图</span></h2><button class="fi fi-refresh" id="gz-scan">刷新文件</button></div>
     <select id="gz-world" aria-label="世界文件"></select>
-    <small id="gz-world-path"></small>
-    <div class="gz-row"><button id="gz-load" class="gz-primary">加载世界</button><button id="gz-stop" disabled>关闭仿真</button></div>
-    <details><summary>连接外部 Gazebo · 只读</summary>
+    <div class="gz-row"><button id="gz-load" class="gz-primary fi fi-layers">加载世界</button><button id="gz-stop" disabled>关闭仿真</button></div>
+    <button class="wb-only" id="gz-payload-open" hidden></button>
+    <details id="gz-library-tools"><summary>搜索地图与外部连接</summary>
+      <input id="gz-world-search" type="search" placeholder="搜索 .world / .sdf" aria-label="搜索地图"/>
+      <small id="gz-world-path"></small>
+      <p>连接外部 Gazebo · 只读</p>
       <div class="gz-row"><input id="gz-external" value="default" aria-label="外部世界名"/><button id="gz-attach">连接</button></div>
     </details>
   </section>
-  <section id="gz-light">
+  <section class="wb-only" id="wb-gz-mission" data-tool="mission">
+    <h2><span class="fi fi-route">飞行任务</span> <small id="wb-gz-type"></small></h2>
+    <small id="wb-gz-map"></small>
+    <select id="wb-gz-task" aria-label="Gazebo 任务"></select>
+    <div id="wb-gz-summary"></div>
+    <label id="wb-field-prompt" hidden><span id="wb-field-label">技能匹配 · 可选</span>
+      <textarea id="wb-field-intent" rows="2" maxlength="240" placeholder="用自己的话描述所选任务"></textarea>
+      <small id="wb-field-help">留空使用默认描述。只执行与所选任务一致的技能。</small>
+    </label>
+    <div id="wb-compose" hidden>
+      <select id="wb-compose-source" aria-label="组合方式">
+        <option value="search">按目标自动组合</option>
+        <option value="reuse">仅复用已验收组合</option>
+      </select>
+      <div class="wb-row"><button id="wb-compose-example">填入示例</button><button id="wb-compose-plan" disabled>仅规划</button></div>
+      <div id="wb-compose-proof" role="status" hidden></div>
+    </div>
+    <div id="wb-checks"></div>
+    <button class="gz-primary fi fi-go" id="wb-gz-run" disabled>执行任务</button>
+    <div id="wb-gz-status" role="status"></div>
+    <div id="wb-field-card" hidden>
+      <span id="wb-field-led"></span><span id="wb-field-note"></span>
+      <div id="wb-field-runtime" role="status" hidden></div>
+      <canvas id="wb-field-map" width="504" height="504" aria-label="青色飞机、橙色移动平台与航线俯视图"></canvas>
+      <div id="wb-field-query">
+        <input type="search" id="wb-field-sku" aria-label="按货号查询" inputmode="numeric" maxlength="2" placeholder="输入货号查询 · 留空查看全部">
+        <div id="wb-field-list"></div>
+      </div>
+    </div>
+  </section>
+  <section data-tool="payload" id="gz-payload">
+    <div class="gz-row"><h2>Iris · 传感器挂载</h2><small id="gz-payload-state" role="status"></small></div>
+    <small id="gz-payload-na">请选择支持 PX4 Iris 的 2024、2025 或 2026 电赛地图。</small>
+    <div id="gz-payload-settings" hidden>
+      <label id="gz-payload-switch">
+        <input type="checkbox" id="gz-mid-enabled" checked/>
+        <span><b>Livox MID-360</b><small>含 BMI088 惯性测量单元</small></span>
+        <strong>+265 g</strong>
+      </label>
+      <div id="gz-mount-config">
+        <div class="gz-row"><h2>安装位姿</h2><button id="gz-mid-default">恢复机顶居中</button></div>
+        <small>基座底面中心相对 base_link，X 向前、Y 向左、Z 向上。</small>
+        <div id="gz-mid-fields"></div>
+        <canvas id="gz-mid-preview" width="600" height="248" aria-label="机体俯视和侧视安装示意"></canvas>
+      </div>
+      <small id="gz-mid-note"></small>
+      <div class="gz-row">
+        <button id="gz-mid-revert" hidden>撤销修改</button>
+        <button class="gz-primary" id="gz-mid-apply">应用并加载世界</button>
+      </div>
+    </div>
+  </section>
+  <section data-tool="payload" id="gz-mid-live" hidden>
+    <div class="gz-row"><h2>已装设备 · 实时数据</h2><small id="gz-mid-health"></small></div>
+    <small id="gz-mid-current"></small>
+    <div class="gz-row"><b>点云 · 10 Hz</b><a id="gz-mid-save" download="mid360.pcd" hidden>导出 PCD ↓</a></div>
+    <canvas id="gz-mid-cloud" width="600" height="330" aria-label="MID-360 传感器坐标系内点云的 XY 投影"></canvas>
+    <small id="gz-mid-scan"></small>
+    <b>BMI088 · 200 Hz</b>
+    <table id="gz-mid-values">
+      <thead><tr><th>传感器轴</th><th>X</th><th>Y</th><th>Z</th></tr></thead>
+      <tbody>
+        <tr id="gz-mid-acc"><th>加速度 · g</th><td>—</td><td>—</td><td>—</td></tr>
+        <tr id="gz-mid-gyro"><th>角速度 · rad/s</th><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <small>按仿真时钟采样，面板显示最近一帧。仅供观测，PX4 继续使用自身的 IMU。</small>
+  </section>
+  <section data-tool="view" id="gz-light">
     <div class="gz-row"><h2>环境光照</h2><span id="gz-light-mode"></span><button id="gz-revert">还原</button></div>
     <div class="gz-row">
       <button id="gz-prev" aria-label="上一组光照">‹</button>
@@ -282,7 +583,27 @@
       <button id="gz-next" aria-label="下一组光照">›</button>
     </div>
     <div id="gz-light-summary"></div>
+    <div id="gz-optics" hidden>
+      <div class="gz-row"><b>任务相机</b><span id="gz-optics-source"></span></div>
+      <div class="gz-row">
+        <button id="gz-native">使用原生</button>
+        <button id="gz-enhance" class="gz-primary">应用当前光照</button>
+      </div>
+      <small id="gz-optics-info" role="status"></small>
+      <small id="gz-exposure" hidden></small>
+      <img id="gz-optics-preview" width="640" height="480" alt="Iris 机载原始取景，来自增强任务帧" hidden/>
+    </div>
     <div id="gz-pendant-fields" hidden></div>
+    <details id="gz-environment" hidden>
+      <summary>云影、灯组与地面</summary>
+      <div id="gz-environment-fields"></div>
+      <div class="gz-row"><small>相同种子和仿真时刻可复现环境。</small><button id="gz-new-seed">换种子</button></div>
+    </details>
+    <details id="gz-response">
+      <summary>机载成像与运动模糊</summary>
+      <div id="gz-response-fields"></div>
+      <small>仅作用于 Three.js 相机和已应用的增强任务帧。测光设为 0 可固定曝光。快门为基准时长，自动测光会调节实际时长。</small>
+    </details>
     <details id="gz-tune"><summary>太阳、天空与镜头 · 自定义预设</summary>
       <div id="gz-light-fields"></div>
       <label class="gz-row">阴影精度<select id="gz-resolution">
@@ -299,18 +620,18 @@
     </details>
     <small id="gz-light-note" role="status" hidden></small>
   </section>
-  <section>
-    <div class="gz-row"><h2>仿真相机</h2><span id="gz-camera-state"></span></div>
+  <section data-tool="view" id="wb-camera-panel">
+    <div class="gz-row"><h2>观察相机</h2><span id="gz-camera-state"></span></div>
     <select id="gz-camera" aria-label="相机话题"><option value="">关闭画面</option></select>
     <div class="gz-row"><label>帧率上限<select id="gz-fps"><option>5</option><option selected>12</option><option>20</option><option>30</option></select></label>
     <label id="gz-jpeg">JPEG 质量<select id="gz-quality"><option>50</option><option selected>80</option><option>95</option></select></label></div>
-    <small id="gz-camera-help">选择 Three.js 视角测试光照，Gazebo 原生图像保持原样。</small>
+    <small id="gz-camera-help">此处仅切换观察视角。任务相机在「环境光照」中设置。</small>
     <details id="gz-mount" hidden><summary>机头安装位置与视场角</summary><div id="gz-mount-fields"></div></details>
     <div class="gz-row" id="gz-photos" hidden>
       <button id="gz-photo">保存 PNG</button><button id="gz-batch" title="在同一姿态下为勾选的预设分别拍照，附参数 JSON">同帧批量采集</button>
     </div>
   </section>
-  <section>
+  <section data-tool="edit">
     <div class="gz-row"><h2>场景与障碍物</h2><button id="gz-refresh">同步场景</button></div>
     <select id="gz-selection" aria-label="场景对象"></select>
     <div class="gz-row gz-checks">
@@ -321,7 +642,7 @@
     <label class="gz-row">画质<select id="gz-scale"><option value="0.75">省电 · 0.75×</option><option value="1" selected>标准 · 1×</option><option value="1.5">高清 · 1.5×</option></select></label>
     <details id="gz-warnings" hidden><summary id="gz-warning-count"></summary><div id="gz-warning-list"></div></details>
   </section>
-  <section id="gz-edit">
+  <section id="gz-edit" data-tool="edit">
     <h2>模型库与放置</h2>
     <input id="gz-model-search" type="search" placeholder="搜索模型，如 iris、block" aria-label="搜索模型"/>
     <select id="gz-model" aria-label="模型文件"></select>
@@ -1562,7 +1883,7 @@
 </main>
 <script src="./vendor/xterm/xterm.js?v=530"></script>
 <script src="./vendor/xterm/fit-addon.js?v=080"></script>
-<script src="./js/main.js?v=20261214gazebo" type="module"></script>
+<script src="./js/main.js?v=cursor1" type="module"></script>
 <script>
       // PWA Service Worker 注册:使页面在机载计算机关机/重启期间仍可从缓存加载。
       // 注意:仅注册,不拦截 WebSocket(/ws 遥测命令),离线时前端显示断开态。

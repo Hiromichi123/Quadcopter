@@ -1,55 +1,106 @@
-.vscode
-.agents
-.codex
+# Editor, assistant and host state
+.vscode/
+.idea/
+.agents/
+.codex/
+.DS_Store
+*~
+*.swp
 
-/build
-/install
-/log
+# ROS 2 / colcon and native builds, including nested workspaces
+build/
+install/
+log/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.o
+*.a
+*.so
+*.so.*
+/.cache/
 
-*.pyc
-__pycache__/
-
-# Local Gazebo data and simulation exports
-/.gazebo/
-/.ros/
-/gazebo-lighting.json
-/camera-[0-9]*.png
-/lighting-[0-9]*.tar
-
-# Local vision weights and inference engines
-*.pt
-*.pth
-*.onnx
-*.safetensors
-*.rknn
-*.engine
-*.gguf
-
-# Python environments and test caches
+# Python environments, caches and test output
 .venv/
-.pytest_cache/
+venv/
+__pycache__/
+*.py[cod]
 *.egg-info/
+.pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 htmlcov/
+node_modules/
 
-# Local inference credentials and machine-specific settings
+# Local settings, device pairing and log ingestion
 .env
 .env.*
 !.env.example
 !.env.template
+*.local.json
+*.local.yaml
+*.local.yml
+.ingest-token
+.ssh/
+.config/quad-workbench/
+id_ed25519
+id_rsa
+*.key
+*.pem
 
-# Planner runs and unreviewed training exports. Keep shared task fixtures in tasks/.
+# Vision and language model weights, exports and runtime engines
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+*.safetensors
+*.rknn
+*.engine
+*.gguf
+*.plan
+/checkpoints/
+/weights/
+
+# Planner traces, draft memory and workstation-specific evaluation notes
+# Keep task JSON, calibration templates, fixtures and shared reports in Git.
 mission_history/
 planner_history/
 *.jsonl
+*.ndjson
 memory.draft.json
 /evaluation/runs/
 /evaluation/results/
+/evaluation/campaign/PROGRESS.md
+/evaluation/campaign/runs/
+/evaluation/campaign/results/
 
-# Local simulation recordings and raw competition downloads
+# Local ROS, PX4, Gazebo and workbench output
+/.gazebo/
+/.ros/
+/.px4/
+/artifacts/
+/logs/
+/recordings/
 /simulation/recordings/
+/gazebo-lighting.json
+/camera-[0-9]*.png
+/lighting-[0-9]*.tar
 /support/optional/jxg_web_server/simulation/nuedc/raw/
+flight-logs/
+*.log
+*.ulg
+*.tlog
 *.bag
+*.bag.active
 *.mcap
+*.db3
+*.db3-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.pcap
+*.pcapng

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "field": "circuit",
+  "objective": "车启动后起飞，寻找并伴飞，D 前降到移动平台，停留至少五秒，再起飞恢复巡航并返回 H，等车完成一圈。",
+  "paraphrase": "搭一段顺风车。在截止标记前落上行驶中的车，坐足五秒，重新升空回起点，等它到终点。",
+  "goal": "ride",
+  "deadline": 90,
+  "speed": 0.14,
+  "resources": [
+    "deck"
+  ],
+  "success": [
+    "relaunched",
+    "landed",
+    "complete"
+  ],
+  "name": "落车搭乘后复飞"
+}

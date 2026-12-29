@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>跨场景试飞记录 · MissionBench</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;color:#ecf4fb;background:#0d1620;margin:auto;max-width:1520px;padding:3vw}
+header,nav,.stats,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(23px,2.1vw,34px);margin:.3em 0}small,label{color:#a9b9ca;display:block;font-size:13px}
+select,button{background:#1b2b3a;border:1px solid #3a5065;padding:10px 14px;color:inherit;font:inherit;border-radius:8px;max-width:100%}
+button:enabled,select,input{cursor:pointer}button:disabled{opacity:.42}button:hover:enabled{border-color:#5adfcf}
+#instruction{color:#c9d9e5;max-width:90ch;min-height:3em}
+main{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(260px,1fr);gap:20px}
+section,aside{background:#132230;border-radius:14px;padding:18px;min-width:0}
+#scene{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;background:#050c13}
+img{display:block;width:100%}#region{position:absolute;border:2px solid #43ffe3;box-shadow:0 0 0 1px #172d33;pointer-events:none}
+#fail{position:absolute;top:28%;padding:0 10%;overflow-wrap:anywhere;color:#ffc488}
+nav{padding:18px 0 10px}input{flex:1;accent-color:#60d9c7;min-width:90px}
+b,#action{font-size:20px;font-weight:630;font-variant-numeric:tabular-nums}strong,#action{color:#5adfcf}#state{font-size:17px;color:#ffc488}
+aside div{margin-bottom:15px;overflow-wrap:anywhere}#box{color:#5adfcf;font:14px monospace}
+.stats{border-top:1px solid #33485b;margin:18px 0;padding:15px 0}
+#chart{border-top:1px solid #33485b;padding-top:14px;margin-top:14px}
+#curve{display:block;width:100%;margin:10px 0 0}#nearest{font-size:14px;padding:6px 11px}#delta{color:#8ce4da}
+footer{font-size:13px;color:#a0b5c8}#id{font-family:monospace}#approach{color:#f4bf76}#guard{margin-top:12px}#attempts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}#attempts button{padding:5px 12px;font-size:14px}#attempts .selected{border-color:#5adfcf;color:#5adfcf;background:#193e42}#counter{min-width:72px;text-align:center}
+[hidden]{display:none!important}@media(max-width:830px){main{grid-template-columns:1fr}section,aside{padding:12px}}
+</style>
+<header><div><small>QUADCOPTER　 /　AGX 8B　 /　视觉检查</small><h1>跨场景试飞记录</h1></div>
+<select id="runs" aria-label="选择场景和策略"></select></header>
+<div id="attempts" aria-label="切换试验"></div>
+<p id="instruction"></p>
+<main>
+<section>
+<div id="scene"><img id="photo" alt="当前机载画面"><span id="region"></span><div id="fail"></div></div>
+<nav><button id="prev">上一帧</button><input id="step" aria-label="选择帧" type="range" min="0" value="0"><span id="counter"></span><button id="next">下一帧</button></nav>
+<div class="row"><small>按 ← → 逐帧检查 · 框为模型预测</small><small id="id"></small></div>
+<div id="chart" hidden><div class="row"><label>至参考点的距离 · 仅飞后复盘</label><button id="nearest">跳到最近一步</button></div>
+<canvas id="curve" width="760" height="126" aria-label="每步结束后到参考点的距离，虚线为五米"></canvas>
+<div class="row"><small id="delta"></small><small id="summary"></small></div></div>
+</section>
+<aside>
+<label>本次终止原因</label><div id="state"></div>
+<label>独立核验</label><div id="audit"></div>
+<small id="axes"></small><small id="quality" style="margin-bottom:14px;color:#ffc488"></small>
+<label>当前观测</label><div id="observation"></div><div id="box"></div>
+<small id="approach"></small>
+<label>选定动作</label><div id="action"></div>
+<label>局部复核或模型回答</label><div id="check"></div>
+<label>执行结果</label><div id="motion"></div>
+<small id="wall"></small><small id="guard"></small>
+</aside>
+</main>
+<div class="stats">
+<div><small>实际移动</small><b id="count"></b></div>
+<div><small>轨迹长度估计</small><b id="distance"></b></div>
+<div><small>模型请求</small><b id="queries"></b></div>
+<div><small>决策中位用时</small><b id="median"></b></div>
+<div><small>决策累计用时</small><b id="elapsed"></b></div>
+</div>
+<footer>MissionBench 公开场景 · 本地策略诊断。轨迹取配置起点和每步终点。未进入下一帧时，最近一步按钮显示该动作的输入画面。模型回答尚未获得官方评分。位移为相邻位姿的直线距离，决策耗时包括图像传输、模型推理和触发的复核。将滑块拉到最后可以查看结束状态。</footer>
+<script>
+const data=/*RUNS*/[];
+const $=i=>document.getElementById(i),show=(i,x)=>$(i).textContent=x;
+const names={reported:'已提交',error:'运行错误',step_limit:'达到步数限制',collision:'碰撞',movement_error:'运动误差超限',unresolved_target:'目标待确认',observation_only:'仅采图',no_progress:'进展不足'};
+const sel=$('runs'),scrub=$('step');
+const labels={held_out:'首测',retry:'中止后重试',comparison:'接近对照',unit:'调试'};
+const cause={'application pressure':'应用内存压力过高','low host memory':'主机内存余量不足','competing renderer':'检测到其他渲染','stop file':'收到停止指令'};
+const buttons=data.map((d,j)=>{
+ const label=(labels[d.trial.split]||'调试')+' · '+d.trial.episode.slice(0,6);
+ sel.add(new Option((j+1)+' · '+label+' / '+d.scene+' / '+d.trial.protocol+' / '+(names[d.reason]||d.reason),j));
+ const b=document.createElement('button');b.textContent=label;
+ b.onclick=()=>{sel.selectedIndex=j;reset()};$('attempts').appendChild(b);return b;
+});
+function curve(score,n,count){
+ const d=score?.distances_m;
+ $('chart').hidden=!d?.length;if(!d?.length)return;
+ const ctx=$('curve').getContext('2d'),last=d.length-1,peak=Math.max(...d,6);
+ const x=i=>55+681*i/Math.max(1,last),y=m=>96-79*m/peak;
+ ctx.clearRect(0,0,760,126);ctx.font='14px system-ui';
+ ctx.fillStyle='#20394a';ctx.fillRect(55,y(5),681,96-y(5));
+ ctx.fillStyle='#b2ccdd';ctx.fillText(peak.toFixed(1)+' m',1,19);ctx.fillText('起点',41,119);
+ if(last)ctx.fillText('第 '+last+' 步',687,119);
+ ctx.beginPath();ctx.setLineDash([4,5]);ctx.strokeStyle='#8babbf';ctx.moveTo(55,y(5));ctx.lineTo(736,y(5));ctx.stroke();ctx.setLineDash([]);
+ ctx.beginPath();d.forEach((m,i)=>i?ctx.lineTo(x(i),y(m)):ctx.moveTo(x(i),y(m)));
+ ctx.strokeStyle='#65b8da';ctx.lineWidth=2;ctx.stroke();
+ d.forEach((m,i)=>{ctx.fillStyle=i===n?'#ffc272':'#82d8f4';ctx.beginPath();ctx.arc(x(i),y(m),i===n?6:3,0,Math.PI*2);ctx.fill()});
+ const closest=d.indexOf(Math.min(...d));
+ $('nearest').onclick=()=>{scrub.value=Math.min(closest,count-1);render()};
+ show('delta','观测时 '+d[n].toFixed(2)+' m'+(n<last?' → 动作后 '+d[n+1].toFixed(2)+' m':''));
+ show('summary','最近 '+d[closest].toFixed(2)+' m · '+(closest?'第 '+closest+' 步后':'起点')+' · 虚线 5 m');
+}
+function render(){
+ const d=data[sel.selectedIndex],n=+scrub.value,f=d.frames[n],length=d.frames.length;
+ show('id',d.id+' · '+d.trial.episode);show('instruction',d.instruction);show('state',names[d.reason]||d.reason);
+ show('counter',(length?n+1:0)+' / '+length);$('prev').disabled=n===0;$('next').disabled=n+1>=length;
+ show('count',d.movements+' 次');show('distance',d.distance_m+' m');show('elapsed',d.decision_sec+' s');show('median',d.median_wall_sec?d.median_wall_sec+' s':'—');
+ const score=d.audit;curve(score?.partial||score,n,length);
+ buttons.forEach((b,i)=>{b.className=i===sel.selectedIndex?'selected':'';b.setAttribute('aria-pressed',String(i===sel.selectedIndex))});
+ show('queries',score?.inference_requests==null?'—':score.inference_requests+' 次');
+ const g=score?.resource_guard;
+ const alert=cause[g?.abort]||g?.abort;
+ if(alert)show('state','保护中止 · '+alert);
+ show('guard',g?.samples?'主机可用内存最低 '+(g.min_available_mib/1024).toFixed(2)+' GiB · 预留 '+(g.reserve_mib/1024).toFixed(2)+' GiB':'');
+ let note='暂无到位和文字核验';
+ if(score?.end_m!=null){
+   note='终点偏差 '+score.end_m.toFixed(2)+' m · '+(score.end_within_tolerance?'到位':'未到位');
+   if(score.answer_exact!=null)note+=score.answer_exact?' · 文字一致':score.reported?' · 非逐字匹配':' · 未回答';
+ }
+ if(score?.partial){
+   note=score.partial.observations?'中止前有回执的动作 '+score.partial.completed_moves+' 次 · 未评分':'取帧前中止 · 未评分';
+   if(score.partial.unacknowledged) note+=' · 末次动作无回执';
+ }
+ show('audit',note);
+ const misses=Object.entries(score?.final_axes||{}).filter(([,v])=>!v.passed);
+ show('axes',misses.map(([k,v])=>(k==='yaw'?'航向':k)+' 差 '+v.error.toFixed(2)+(k==='yaw'?'°':' m')+' / 限值 '+v.limit+(k==='yaw'?'°':' m')).join(' · '));
+ const gaps=score?.pause_mismatches||[];
+ show('quality',gaps.length?'暂停前后位姿不一致 '+gaps.length+' 处，最大位移 '+(Math.max(...gaps.map(g=>g.delta_m))*100).toFixed(2)+' cm':'');
+
+ const a=f?.decision?.actor,o=a?.observation,m=f?.motion;
+ $('photo').hidden=!f;if(f)$('photo').src='data:image/jpeg;base64,'+f.image;
+ show('fail',!f?(alert||d.error):'');
+ const stages={align:'调整位置',candidate:'等待下一视角',inspect:'允许局部复核',lost:'目标待确认'};
+ show('approach',a?.approach?[(a.initial?'重定位前 '+a.initial.label:''), stages[a.approach.status],a.approach.area_ratio==null?'':'目标框面积为初始的 '+a.approach.area_ratio.toFixed(2)+' 倍'].filter(Boolean).join(' · '):'');
+ const b=o?.bbox_2d,ok=b&&o.kind!=='missing'&&b[2]>b[0]&&b[3]>b[1];
+ $('region').hidden=!ok;if(ok)Object.assign($('region').style,{left:b[0]/10+'%',top:b[1]/10+'%',width:(b[2]-b[0])/10+'%',height:(b[3]-b[1])/10+'%'});
+ show('observation',typeof o==='string'?o:[o?.label,{object:'整体',detail:'细节',missing:'未找到'}[o?.kind]].filter(Boolean).join(' · ')||'—');
+ show('box',b?'['+b.join(', ')+']':'');show('action',a?.action||'不执行');
+ const agreement={awaiting_another_view:'需换视角',confirmed:'跨帧一致',unresolved:'存在分歧'};
+ show('check',[a?.verification?.verdict,a?.verification?.answer||a?.answer,agreement[a?.agreement]].filter(Boolean).join(' · ')||'—');
+ show('motion',m?(m.collision?'碰撞 · ':'')+'移动 '+m.translation_m.toFixed(2)+' m，残差 '+m.residual_m.toFixed(2)+' m':d.error||'—');
+ show('wall',f?.decision?'决策用时 '+f.decision.wall_sec+' s':'');
+}
+function reset(){scrub.max=Math.max(0,data[sel.selectedIndex].frames.length-1);scrub.value=0;scrub.disabled=scrub.max==='0';render()}
+function go(inc){scrub.value=Math.max(0,Math.min(+scrub.max,+scrub.value+inc));render()}
+$('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
+document.onkeydown=e=>{if(e.target===sel||e.target===scrub)return;if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1)};
+sel.onchange=reset;scrub.oninput=render;reset();
+</script>
+</html>

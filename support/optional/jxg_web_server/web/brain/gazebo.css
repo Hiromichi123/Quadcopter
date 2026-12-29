@@ -84,3 +84,11 @@ label.gz-row select {flex:1}
 #gz-photo,#gz-batch {color:var(--gz-mint)}
 #gz-preview.large #gz-optical {height:0}
 #gz-light summary,#gz-mount summary {color:#aac5dd}
+
+/* A centred display reticle for the downward camera. Raw ROS frames stay clean. */
+#gz-preview.down-pointer::after {
+  content:"";position:absolute;left:50%;top:calc(50% - 15px);
+  transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;
+  background:#ff1429;box-shadow:0 0 0 2px #ff263447,0 0 8px #ff1627;pointer-events:none;
+}
+#gz-preview.down-pointer #gz-image-label {flex:none;height:30px;box-sizing:border-box}

@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "全库盘点",
+      "intent": "从黑方块垂直起飞，遍历货架所有面，逐码识别并点亮指示，实时登记，最后在黑圆内降落。",
+      "resources": [
+        "racks"
+      ],
+      "success": [
+        "all",
+        "scanned",
+        "landed"
+      ],
+      "tools": [
+        "plan_all",
+        "launch",
+        "scan",
+        "land"
+      ],
+      "run": "1798411989039795378"
+    },
+    {
+      "name": "凭码复查单件",
+      "intent": "识别起飞前的抽签码，查询上次盘点表并显示航线，只复查对应货位，落在黑圆。",
+      "resources": [
+        "racks",
+        "ticket",
+        "index"
+      ],
+      "success": [
+        "one",
+        "scanned",
+        "landed"
+      ],
+      "tools": [
+        "read_ticket",
+        "lookup",
+        "plan_one",
+        "launch",
+        "scan",
+        "land"
+      ],
+      "run": "1798412224511061535"
+    },
+    {
+      "name": "向单车投送一个包裹",
+      "intent": "车启动后垂直起飞并稳定悬停三秒，B 前伴飞，D 前将软包送进车顶标圈，返航降落，等小车跑完。",
+      "resources": [
+        "deck",
+        "parcel"
+      ],
+      "success": [
+        "delivered",
+        "landed",
+        "complete"
+      ],
+      "tools": [
+        "start_platform",
+        "launch",
+        "hover",
+        "intercept",
+        "deliver",
+        "return",
+        "land",
+        "await_lap"
+      ],
+      "run": "1798412482495028638"
+    },
+    {
+      "name": "落车搭乘后复飞",
+      "intent": "车启动后起飞，寻找并伴飞，D 前降到移动平台，停留至少五秒，再起飞恢复巡航并返回 H，等车完成一圈。",
+      "resources": [
+        "deck"
+      ],
+      "success": [
+        "relaunched",
+        "landed",
+        "complete"
+      ],
+      "tools": [
+        "start_platform",
+        "launch",
+        "intercept",
+        "dock",
+        "ride",
+        "relaunch",
+        "return",
+        "land",
+        "await_lap"
+      ],
+      "run": "1798412412782569263"
+    }
+  ]
+}

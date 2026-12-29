@@ -82,6 +82,8 @@ class Planner:
         try:
             validate({"decision": answer}, schema)
         except ValueError as exc:
+            # Keep rejected replies replayable without turning them into demonstration data.
+            self.journal("rejected", node=node.id, role=role, decision=answer)
             raise Halt("INVALID_DECISION", str(exc)) from exc
         self.journal("decision", node=node.id, role=role, decision=answer, elapsed_ms=round(elapsed*1000))
         if answer["tool"] == "stop":

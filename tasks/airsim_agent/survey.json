@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "task_id": "grid_survey",
+  "platform": "aircraft",
+  "steps": [
+    {
+      "action": "takeoff",
+      "target_altitude": 1.5,
+      "timeout_sec": 20
+    },
+    {
+      "action": "go_to_target",
+      "x": 3.5,
+      "y": 1.0,
+      "z": 1.5,
+      "yaw": 0,
+      "stable_time_sec": 2,
+      "timeout_sec": 18
+    },
+    {
+      "action": "vision",
+      "operation": "inspect",
+      "target": {
+        "color": "red",
+        "shape": "circle",
+        "select": "unique"
+      },
+      "timeout_sec": 10
+    }
+  ]
+}

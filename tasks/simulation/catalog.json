@@ -1,0 +1,72 @@
+{
+  "maps": [
+    {
+      "name": "2024 · 立体货架盘点",
+      "world": "nuedc_2024.world",
+      "tasks": [
+        {
+          "id": "inventory",
+          "name": "Agent · 遍历货架",
+          "mode": "field",
+          "path": "simulation/inventory.json"
+        },
+        {
+          "id": "lookup",
+          "name": "Agent · 定向复查",
+          "mode": "field",
+          "path": "simulation/lookup.json"
+        },
+        {
+          "id": "warehouse",
+          "mode": "field",
+          "compose": true,
+          "name": "Agent · 自然语言组合",
+          "path": "simulation/warehouse.json"
+        }
+      ]
+    },
+    {
+      "name": "2025 · 野生动物巡查",
+      "world": "nuedc_2025.world",
+      "tasks": [
+        {
+          "id": "agent",
+          "name": "Agent · 自主复核红圈并返航",
+          "mode": "agent",
+          "path": "airsim_agent/mission.json"
+        },
+        {
+          "id": "static",
+          "name": "静态 JSON · 六步巡查返航",
+          "mode": "static",
+          "path": "airsim_2025.json"
+        }
+      ]
+    },
+    {
+      "name": "2026 · 空地协同",
+      "world": "nuedc_2026.world",
+      "tasks": [
+        {
+          "id": "delivery",
+          "name": "Agent · 伴飞投送",
+          "mode": "field",
+          "path": "simulation/delivery.json"
+        },
+        {
+          "id": "ride",
+          "name": "Agent · 动态起降",
+          "mode": "field",
+          "path": "simulation/ride.json"
+        },
+        {
+          "id": "circuit",
+          "mode": "field",
+          "compose": true,
+          "name": "Agent · 自然语言组合",
+          "path": "simulation/circuit.json"
+        }
+      ]
+    }
+  ]
+}

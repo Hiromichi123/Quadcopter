@@ -1,0 +1,12 @@
+{
+  "task": "H25Survey",
+  "review_calls": 3,
+  "review_seconds": 12,
+  "per_review_seconds": 6,
+  "confidence_floor": 0.50,
+  "border_margin_m": 0.04,
+  "confirm_radius_m": 0.06,
+  "aim_radius_m": 0.009,
+  "aim_hold_s": 0.12,
+  "aim_timeout_s": 3.5
+}

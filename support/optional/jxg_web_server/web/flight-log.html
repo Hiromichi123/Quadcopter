@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>飞行日志 · Quadcopter</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/css/flight-ui.css?v=cursor1"/>
+<link rel="stylesheet" href="/css/flight-log.css?v=cursor1"/>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+</head>
+<body class="journal">
+<header>
+  <div><span class="quad-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1">
+    <path d="M12.8 6.7A5.45 5.45 0 1 0 6.7 12.8M19.2 6.7A5.45 5.45 0 1 1 25.3 12.8M12.8 25.3A5.45 5.45 0 1 1 6.7 19.2M19.2 25.3A5.45 5.45 0 1 0 25.3 19.2"/>
+    <path d="M7.6 7.6 24.4 24.4M24.4 7.6 7.6 24.4" stroke-width="2.9"/><path fill="currentColor" d="M16 10.8 20.2 19H11.8Z"/>
+  </svg></span><h1>飞行日志</h1><span id="link">本机记录服务</span></div>
+  <div><small class="fi fi-shield">只读复现 · 无飞控输出</small><button class="fi fi-upload" id="import">导入 JSONL</button>
+    <input type="file" id="file" accept=".jsonl,.ndjson" hidden><button id="leave" hidden>返回工作台</button></div>
+</header>
+<main>
+ <aside>
+   <section class="source">
+    <h2><span class="fi fi-layers">模拟数据源</span> <span id="state">空闲</span></h2>
+    <select id="field" aria-label="演示地图">
+      <option value="2025">2025 · 野生动物巡查</option><option value="2024">2024 · 货架盘点</option><option value="2026">2026 · 空地协同</option>
+    </select>
+    <label><input type="checkbox" id="gap">模拟定位中断</label>
+    <label><input type="checkbox" id="twice">连续两架次</label>
+    <button id="start" class="primary fi fi-rec">录制模拟架次</button>
+    <button id="stop" hidden>结束记录并保留数据</button>
+    <small id="progress">每架 12 秒，仅在本机生成数据。</small>
+   </section>
+   <section class="cut-map" id="slice" aria-label="位置切片"></section>
+   <section class="library">
+    <h2><span class="fi fi-history">架次记录</span> <button class="fi fi-refresh" id="refresh">刷新</button></h2>
+    <div id="list"></div>
+   </section>
+ </aside>
+ <article>
+   <div class="bar view-bar"><h2 id="title">轨迹复现</h2><div><button class="fi fi-box" id="home" title="恢复全景视角">全景</button><button class="fi fi-map" id="top" title="切换到正上方">俯视</button><button class="fi fi-target" id="follow" aria-pressed="false">跟随</button></div></div>
+   <div class="stage">
+    <canvas id="world" aria-label="三维场馆与飞行轨迹"></canvas>
+    <div id="empty"><b>等待飞行记录</b><small>录制一段模拟数据，或导入已有架次。</small></div>
+    <span id="badge" hidden></span>
+    <div id="gapnote" hidden>定位中断 · 未插值</div>
+    <figure id="video" role="button" tabindex="0" aria-label="放大或还原相机帧" aria-pressed="false" hidden><img id="image" alt="记录中的相机帧"><figcaption id="imeta"></figcaption></figure>
+    <div class="key"><i></i>所选轨迹　<span>◇</span> 目标点<span class="gesture">拖动旋转 · 滚轮缩放</span></div>
+   </div>
+   <div id="playback">
+    <div class="chart-label"><span>相对高度 <span class="unit">m</span></span><span id="peak"></span><span class="cut-legend" title="紫色为请求，蓝色为返回">推理</span><span id="gap-key" hidden>定位中断</span></div>
+    <canvas id="height" title="拖动定位并暂停 · 空格播放或暂停" width="1600" height="100" aria-label="相对高度曲线，橙色区间代表定位缺失"></canvas>
+    <input id="seek" class="cut-range" type="range" min="0" max="0" step=".001" value="0" aria-label="架次时间"/>
+    <div class="bar"><div><button class="fi fi-back" id="back" aria-label="上一位置样本" title="上一位置样本"></button><button class="primary fi fi-play" aria-pressed="false" id="play" title="空格播放或暂停">播放</button><button class="fi fi-next" id="next" aria-label="下一位置样本" title="下一位置样本"></button>
+     <select id="speed" aria-label="回放速度"><option>.25×</option><option>.5×</option><option selected>1×</option><option>2×</option><option>4×</option></select></div>
+     <span id="time">0.00 / 0.00 s</span><button id="live" hidden>回到实时</button>
+    </div>
+   </div>
+ </article>
+ <aside class="right">
+  <section>
+   <h2><span class="fi fi-pulse">飞行状态</span> <span id="phase">—</span></h2>
+   <div id="stats"></div>
+   <small id="summary">选择架次查看位置、姿态和电源。</small>
+  </section>
+  <section class="cut-ai" id="inference" aria-label="推理快照"></section>
+  <section>
+   <h2><span class="fi fi-route">任务与事件</span> <span id="events-n"></span></h2>
+   <div id="events"></div>
+  </section>
+  <section>
+   <h2><span class="fi fi-code">原始通道</span> <span id="total"></span></h2>
+   <select id="channel" aria-label="选择日志通道"></select>
+   <pre id="raw">按时间轴查看各通道消息</pre>
+   <div id="downloads" hidden><a id="bundle" class="primary fi fi-down" download>完整归档 ZIP</a><a id="json" download>原始 JSONL</a></div>
+  </section>
+ </aside>
+</main>
+<output id="error" role="status" hidden></output>
+<script type="module" src="/js/flight-log.js?v=cursor1"></script>
+</body></html>

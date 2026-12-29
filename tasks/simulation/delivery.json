@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "field": "circuit",
+  "objective": "车启动后垂直起飞并稳定悬停三秒，B 前伴飞，D 前将软包送进车顶标圈，返航降落，等小车跑完。",
+  "paraphrase": "让车先启动，升空定住三秒。在首道门前追上车，把包送到车顶，回 H 等它跑完一圈。",
+  "goal": "delivery",
+  "deadline": 90,
+  "speed": 0.14,
+  "initial_speed": 0.065,
+  "resources": [
+    "deck",
+    "parcel"
+  ],
+  "success": [
+    "delivered",
+    "landed",
+    "complete"
+  ],
+  "name": "向单车投送一个包裹"
+}

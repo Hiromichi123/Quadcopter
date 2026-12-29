@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "field": "warehouse",
+  "objective": "从黑方块垂直起飞，遍历货架所有面，逐码识别并点亮指示，实时登记，最后在黑圆内降落。",
+  "paraphrase": "把仓库每件货的编号和位置逐个回传，扫全再去圆形终点。",
+  "goal": "inventory",
+  "deadline": 270,
+  "resources": [
+    "racks"
+  ],
+  "success": [
+    "all",
+    "scanned",
+    "landed"
+  ],
+  "name": "全库盘点"
+}

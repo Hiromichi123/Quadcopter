@@ -1,0 +1,7 @@
+{
+ "SettingsVersion":1.2,"SimMode":"Multirotor","LocalHostIp":"127.0.0.1","ApiServerPort":41452,
+ "ViewMode":"FlyWithMe","CameraDirector":{"FollowDistance":-1.8,"X":-1.8,"Y":0.2,"Z":-0.9,"Pitch":-25},
+ "Vehicles":{"QuadTest":{"VehicleType":"SimpleFlight","X":4.5,"Y":-0.5,"Z":-0.2,"EnableCollisions":true,
+ "Cameras":{"down":{"X":0,"Y":0,"Z":0.1,"Pitch":-90,"Yaw":-90,"Roll":0,
+ "CaptureSettings":[{"ImageType":0,"Width":640,"Height":480,"FOV_Degrees":90}]}}}}
+}

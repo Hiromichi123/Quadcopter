@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {responseDefaults,atmosphere} from './gazebo-photometry.js?v=atmo2';
+import {SensorResponse,sensorFragment} from './gazebo-sensor.js?v=atmo2';
+import {fitHall} from './gazebo-hall.js?v=atmo2';
 
 // Sun direction is expressed in Gazebo's Z-up frame (+X towards +Y).
 const radians = THREE.MathUtils.degToRad;
@@ -15,7 +18,7 @@ function sunlight(k) {
 const skyFragment = `
   varying vec3 ray;
   uniform vec3 sunDir, sunRGB, horizon, zenith;
-  uniform float coverage, haze;
+  uniform float coverage, haze, drift;
   float hash(vec2 p) {
     vec3 p3 = fract(p.xyx * .1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -34,7 +37,7 @@ const skyFragment = `
     vec3 sky = mix(horizon, zenith, skyMix);
     float clouds = 0.;
     if (coverage > 0. && alt > .001) {
-      vec2 p = d.xy * vec2(1.8,2.5) / (alt + .06);
+      vec2 p = d.xy * vec2(1.8,2.5) / (alt + .06) + vec2(drift,.24*drift);
       float f = 0., w = .52;
       for (int i=0; i<5; ++i) {
         f += noise(p) * w;
@@ -96,12 +99,13 @@ const lensFragment = `
     const uvec3 exponent = uvec3(0x7f800000u);
     return any(equal(floatBitsToUint(value) & exponent, exponent)) ? fallback : value;
   }
+  ${sensorFragment}
   uniform bool invertY;
   varying vec2 st;
   void main() {
     vec2 uv = vec2(st.x, invertY ? 1.-st.y : st.y);
     vec3 base = radiance(uv,0.,vec3(0.));
-    vec3 rgb = base;
+    vec3 rgb = expose(uv,base);
     if (occlusion > 0.) rgb *= ambientVisibility(uv);
     if (glare > 0.) {
       vec3 fine = radiance(uv,3.,base);
@@ -112,7 +116,7 @@ const lensFragment = `
     }
     vec2 edge = uv * 2. - 1.;
     rgb *= exp(-vignette * dot(edge,edge));
-    gl_FragColor = sRGBTransferOETF(vec4(ACESFilmicToneMapping(rgb),1.));
+    gl_FragColor = sRGBTransferOETF(vec4(ACESFilmicToneMapping(sensorNoise(rgb)),1.));
   }`;
 
 export class Lighting {
@@ -140,7 +144,7 @@ export class Lighting {
     const u = this.skyUniforms = {
       sunDir:{value:v3()}, sunRGB:{value:new THREE.Color()},
       horizon:{value:new THREE.Color()}, zenith:{value:new THREE.Color()},
-      coverage:{value:0}, haze:{value:0},
+      coverage:{value:0}, haze:{value:0}, drift:{value:0},
     };
     const sky = new THREE.Mesh(new THREE.BoxGeometry(2,2,2), new THREE.ShaderMaterial({
       side:THREE.BackSide, depthWrite:false, uniforms:u, fragmentShader:skyFragment,
@@ -159,7 +163,10 @@ export class Lighting {
     scene.add(this.sun, this.sun.target, this.skyLight, this.lamp, sky);
     this.post = new THREE.Scene();
     this.screen = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+    this.seconds=0;
+    this.sensor=new SensorResponse();
     this.lens = {
+      ...this.sensor.uniforms,
       source:{value:null}, toneMappingExposure:{value:1},
       occlusion:{value:0}, depths:{value:null}, pixel:{value:new THREE.Vector2()},
       unproject:{value:null}, fogDensity:{value:0},
@@ -178,6 +185,8 @@ export class Lighting {
     this.pendants = [];
     this.bulbs = [];
     this.warehouse = warehouse;
+    this.hall?.dispose();
+    this.hall = root.children.some(o=>o.name==='hall_shell') ? fitHall(root,this.scene,this.hdr) : null;
     // Warehouse geometry is mostly static. Reuse shadow maps across both cameras.
     this.renderer.shadowMap.autoUpdate = !warehouse;
     if (warehouse) {
@@ -206,6 +215,14 @@ export class Lighting {
     this.home = bounds.getCenter(v3());
     this.center.copy(this.home);
     this.span = THREE.MathUtils.clamp(bounds.getSize(v3()).length() * .8, 6, 100);
+    if (this.hall) {
+      // Concentrate the shadow texels on the competition volume.
+      this.span=5.4;
+      const floor=root.children.find(o=>o.name==='floor');
+      if (floor) this.home.copy(floor.position);
+      this.home.z=1.3;
+      this.center.copy(this.home);
+    }
     this.apply(this.config);
   }
 
@@ -220,24 +237,41 @@ export class Lighting {
     this.sun.position.copy(target).addScaledVector(this.skyUniforms.sunDir.value,this.span*3);
   }
 
-  apply(c) {
+  setTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds===this.seconds) return;
+    if (seconds<this.seconds) this.sensor.reset();
+    this.seconds=seconds;
+    if (this.config?.weather) this.illuminate();
+  }
+
+  apply(config) {
+    this.sensor.reset();
+    this.config={...responseDefaults,...config};
+    this.illuminate();
+  }
+
+  illuminate() {
+    const c=this.config;
     this.invalidate();
     this.renderer.shadowMap.needsUpdate = true;
-    this.config = c;
+    const climate=atmosphere(c,this.seconds);
+    const {cover,sky,temperature,drift}=climate;
+    this.hall?.apply(c,sky,sunlight(c.ledTemp));
     const u = this.skyUniforms, sun = this.sun, shadow = sun.shadow;
     const elevation = radians(c.elevation), az = radians(c.azimuth);
     const dir = u.sunDir.value.set(Math.cos(az)*Math.cos(elevation), Math.sin(az)*Math.cos(elevation), Math.sin(elevation));
-    const cover = c.clouds / 100, haze = c.haze / 100;
+    const haze=c.haze/100;
     const white = new THREE.Color(1,1,1);
-    const tint = sunlight(c.temperature);
+    const tint = sunlight(temperature);
     const ambient = new THREE.Color(0x99bfff).lerp(white, cover * .85).lerp(tint,.12);
     sun.color.copy(tint);
     sun.intensity = c.sun * (1 - .96 * cover ** 2);
     u.sunRGB.value.copy(tint).multiplyScalar(sun.intensity);
-    u.horizon.value.copy(ambient).lerp(white,.56).multiplyScalar(c.sky * .55);
+    u.horizon.value.copy(ambient).lerp(white,.56).multiplyScalar(sky * .55);
     u.horizon.value.add(tint.clone().multiplyScalar(sun.intensity * .18 * (1 - dir.z)));
-    u.zenith.value.set(0x347ed5).lerp(new THREE.Color(0xaab6c4),cover).multiplyScalar(c.sky * .65);
+    u.zenith.value.set(0x347ed5).lerp(new THREE.Color(0xaab6c4),cover).multiplyScalar(sky * .65);
     u.coverage.value = cover;
+    u.drift.value=drift;
     u.haze.value = haze;
     this.scene.fog.color.copy(u.horizon.value);
     this.scene.fog.density = haze * haze * .23;
@@ -246,7 +280,8 @@ export class Lighting {
     // The roof screens most of the diffuse skylight. Keep the windows and
     // outdoor sky bright, while allowing the sun's shadow map to shape the shafts.
     // A small diffuse return from the lit floor keeps ceiling details in low light.
-    this.skyLight.intensity = this.warehouse ? c.sky * .24 + c.pendants * .0008 : c.sky;
+    this.skyLight.intensity = this.warehouse ? sky*.24+c.pendants*.0008 :
+      this.hall ? sky*.47+c.pendants*.0016 : sky;
     for (const spot of this.pendants) spot.intensity = c.pendants * .53;
     for (const bulb of this.bulbs) bulb.emissiveIntensity = c.pendants * .08;
     this.lamp.position.set(c.lampX,c.lampY,c.lampZ);
@@ -262,7 +297,7 @@ export class Lighting {
     Object.assign(shadow.camera, {left:-span,right:span,top:span,bottom:-span,near:.05,far:span*6});
     shadow.camera.updateProjectionMatrix();
     shadow.bias = -.00012;
-    shadow.normalBias = span * .0012;
+    shadow.normalBias = span * (this.hall ? .00055 : .0012);
     shadow.radius = c.softness;
     sun.castShadow = c.resolution > 0 && c.sun > 0;
     if (c.resolution && shadow.mapSize.x !== c.resolution) {
@@ -297,6 +332,8 @@ export class Lighting {
     buffer.setSize(w,h);
     r.setRenderTarget(buffer);
     r.render(this.scene,camera);
+    const auto=this.sensor.prepare(r,this.screen,buffer.texture,output ? camera : null,this.seconds,this.config);
+    this.lens.toneMappingExposure.value=2**(this.config.ev+auto);
     this.lens.source.value = buffer.texture;
     this.lens.depths.value = buffer.depthTexture;
     this.lens.unproject.value = camera.projectionMatrixInverse;
@@ -305,9 +342,18 @@ export class Lighting {
     r.setRenderTarget(output);
     r.render(this.post,this.screen);
     r.setRenderTarget(null);
+    if (output) return {
+      sim:this.seconds, autoEV:+auto.toFixed(2),
+      shutterMs:+this.sensor.history.get(camera).shutterMs.toFixed(2),
+      cloudPct:Math.round(this.skyUniforms.coverage.value*100),
+    };
   }
 
   release() {
+    this.sensor.release();
+    this.seconds=0;
+    this.hall?.dispose();
+    this.hall=null;
     this.buffers.forEach(b => b.dispose());
     this.buffers.clear();
     this.bulbs = [];

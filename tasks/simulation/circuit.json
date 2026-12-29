@@ -1,0 +1,6 @@
+{
+  "year":2026,"yaw":1.57079632679,"size":[4,5],"home":[1.125,1.125],"finish":[1.125,1.125],"cruise":1.5,
+  "deck_height":0.23,"deck_half":0.30,"return_radius":0.25,"lead_radius":0.12,
+  "course":{"B":1.5,"D":5.35619449,"end":7.71238898},
+  "hover_seconds":3,"ride_seconds":5
+}

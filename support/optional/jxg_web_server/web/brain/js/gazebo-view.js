@@ -1,8 +1,10 @@
-import { GazeboScene } from './gazebo-scene.js';
-import { setupPresets } from './gazebo-presets.js';
-import { collect } from './gazebo-capture.js';
+import { GazeboScene } from './gazebo-scene.js?v=atmo2';
+import { setupPresets } from './gazebo-presets.js?v=atmo2';
+import { collect } from './gazebo-capture.js?v=atmo2';
 
-let presets, opticalKey, opticalTime, opticalStart, opticalFrames, usingNative = false;
+import {setupPayload} from './gazebo-payload.js?v=mount1';
+
+let payload, presets, opticalKey, opticalTime, opticalStart, opticalFrames, usingNative = false;
 const el = id => document.getElementById('gz-' + id);
 const api = '/api/gazebo/';
 const fields = ['X · m', 'Y · m', 'Z · m', '横滚 · °', '俯仰 · °', '偏航 · °'];
@@ -50,6 +52,7 @@ function showPath(kind) {
   const key = el(kind).value;
   const [index, ...parts] = key.split('/');
   el(kind + '-path').textContent = key ? catalog[kind + 'Dirs'][index] + '/' + parts.join('/') : '没有匹配文件';
+  if (kind === 'world') el('world').dispatchEvent(new Event('worldchoice'));
   if (kind === 'model') {
     const stem = parts.length > 1 ? parts.at(-2) : parts.at(-1)?.split('.')[0];
     let name = stem || '', suffix = 1;
@@ -73,13 +76,16 @@ function filter(kind) {
   const select = el(kind);
   const pattern = el(kind + '-search').value.toLowerCase().trim();
   const list = catalog[kind + 's'].filter(key => key.toLowerCase().includes(pattern));
-  const initial = kind === 'model' ? list.find(key => key.includes('/block/')) : list[0];
+  const initial = kind === 'model' ? list.find(key => key.includes('/block/')) :
+    (document.body.classList.contains('workbench') && list.includes('0/nuedc_2025.world')
+      ? '0/nuedc_2025.world' : list[0]);
   fill(select, list, select.value || initial, key => {
     const label = key.slice(key.indexOf('/') + 1);
     if (kind === 'world' && key.startsWith('0/nuedc_')) {
       const titles = {'nuedc_2024.world':'立体货架盘点', 'nuedc_2025.world':'野生动物巡查',
         'nuedc_2026.world':'陆空协同'};
-      if (titles[label]) return label + ' · ' + titles[label];
+      if (titles[label]) return document.body.classList.contains('workbench') ?
+        label.slice(6,10)+' · '+titles[label] : label+' · '+titles[label];
     }
     if (kind !== 'world' || label !== 'warehouse.world') return label;
     if (key === '0/warehouse.world') return label + ' · 拱顶仓库 / 4 × 20 m';
@@ -97,28 +103,72 @@ async function scan() {
   message(`本地资源 · ${catalog.worlds.length} 个世界 / ${catalog.models.length} 个模型`);
 }
 
+function updateOptics() {
+  const state=session.flight?.optics, card=el('optics');
+  card.hidden=!state || !session.managed || !!session.error;
+  const preview=el('optics-preview');
+  const enhanced=state?.source==='enhanced';
+  if (card.hidden || !enhanced || !state.ready) {
+    preview.hidden=true;
+    preview.removeAttribute('src');
+    delete preview.dataset.frame;
+  }
+  if (card.hidden) return;
+  const locked=busy || session.flight.running;
+  const dirty=enhanced && Object.entries(presets.snapshot().current).some(([k,v])=>v!==state.light[k]);
+  const direction=session.world==='nuedc_2024'?'前视':'下视';
+  el('optics-source').textContent=(enhanced?'增强':'原生')+' · '+direction+(session.flight.running?' · 已锁定':'');
+  el('native').disabled=locked || !enhanced;
+  el('enhance').disabled=locked || !scene.root || (enhanced && !dirty && state.ready);
+  el('enhance').textContent=enhanced && !dirty && state.ready?'已应用光照':'应用当前光照';
+  card.dataset.waiting=String(enhanced && (!state.ready || dirty));
+  const meter=state.exposure, detail=el('exposure');
+  detail.hidden=!enhanced || !state.ready || !meter;
+  if (!detail.hidden) {
+    detail.textContent='云量 '+meter.cloudPct+'%　测光 '+(meter.autoEV>0?'+':'')+meter.autoEV.toFixed(2)+
+      ' EV　快门 '+(meter.shutterMs ? meter.shutterMs.toFixed(1)+' ms' : '瞬时');
+  }
+  const metrics=state.ready?state.fps+' Hz · 延迟 '+state.delay+' ms':state.reason;
+  el('optics-info').textContent=enhanced ? (session.stats?.paused?'仿真暂停':metrics)+
+    (dirty?' · 当前调整仅预览':'') : '默认使用 Gazebo 原生帧。应用后，后续任务将读取增强图像。';
+  const key=session.id+'/'+state.version+'/'+state.sim;
+  if (enhanced && state.ready && card.offsetWidth && preview.dataset.frame!==key) {
+    preview.dataset.frame=key;
+    preview.src=api+session.id+'/enhanced.jpg?t='+state.sim;
+  }
+}
+
 function buttons() {
   const running = !!session.id && !session.error;
   const managed = running && session.managed;
-  el('load').disabled = busy || !el('world').value;
-  el('attach').disabled = busy;
-  el('stop').disabled = busy || !session.id;
-  el('stop').textContent = session.managed ? '关闭仿真' : '断开连接';
-  el('refresh').disabled = busy || !running;
+  const locked = busy || !!session.flight?.running;
+  updateOptics();
+  const valid = payload.update(catalog?.mid360, session, locked);
+  el('load').disabled = locked || !el('world').value || !valid;
+  el('world').disabled = el('world-search').disabled = locked;
+  el('attach').disabled = locked;
+  el('stop').disabled = locked || !session.id;
+  el('stop').textContent = !session.id || session.managed ? '关闭仿真' : '断开连接';
+  el('refresh').disabled = busy || !running ||
+    (session.flight?.running && session.flight.optics?.source==='enhanced');
   el('edit').hidden = running && !managed;
-  for (const id of ['move','delete','read']) el(id).disabled = busy || !managed || !scene?.selected;
-  el('spawn').disabled = busy || !managed || !el('model').value;
-  el('pick').disabled = busy || !managed;
+  for (const id of ['move','delete','read']) el(id).disabled = locked || !managed || !scene?.selected ||
+    (id !== 'read' && ((session.flight && scene.selected.name === 'iris') ||
+      (session.task_map && scene.selected.name === 'guard_frame')));
+  el('spawn').disabled = locked || !managed || !el('model').value;
+  el('pick').disabled = locked || !managed;
   for (const button of document.querySelectorAll('#gz-view [data-gz]')) {
     const paused = session.stats?.paused;
     const action = button.dataset.gz;
-    button.disabled = busy || !managed || (action === 'pause' && paused) ||
+    button.disabled = locked || !managed || (action === 'pause' && paused) ||
       (['play','step'].includes(action) && !paused);
   }
 }
 
+const netLabels = ['五面','四周','隐藏'];
+let netMode = 0;
 function layers() {
-  return {visuals: el('visuals').checked, collisions: el('collision').checked, grid: el('grid').checked};
+  return {netMode, visuals: el('visuals').checked, collisions: el('collision').checked, grid: el('grid').checked};
 }
 
 function select(name) {
@@ -172,6 +222,7 @@ async function syncScene() {
     }));
     el('empty').hidden = true;
     el('views').hidden = false;
+    el('net').hidden = !scene.field;
     el('inside').hidden = !scene.warehouse;
     el('top').textContent = scene.warehouse ? '俯视剖面' : '俯视';
     el('fit').textContent = scene.warehouse ? '外观' : '全景';
@@ -190,6 +241,18 @@ async function syncScene() {
   }
 }
 
+function downTopic() {
+  return (session.cameras||[]).find(t=>/\/iris\/base_link\/down\/image$/.test(t));
+}
+
+function downButton() {
+  const topic=downTopic();
+  const button=el('down');
+  button.textContent=session.world==='nuedc_2024'?'原生前视':'原生下视';
+  button.hidden=!topic;
+  button.setAttribute('aria-pressed',String(!!topic && el('camera').value===topic));
+}
+
 function cameraList() {
   const select = el('camera');
   const choices = new Map([['','关闭画面']]);
@@ -201,13 +264,14 @@ function cameraList() {
     fill(select,values,old,key => choices.get(key));
     if (old && !select.value) camera();
   }
+  downButton();
 }
 
 function drawOptical(now) {
   if (!opticalKey || now - opticalTime < 1000 / Number(el('fps').value) - .5) return;
   opticalTime = now;
   try {
-    if (scene.warehouse && !scene.sensorDirty) {
+    if (scene.warehouse && !scene.sensorDirty && !scene.lighting.config.noise) {
       if (now-opticalStart > 1000) {
         el('camera-state').textContent = '静态画面';
         opticalFrames = 0;
@@ -236,7 +300,7 @@ function clearPreview() {
   opticalKey = '';
   el('optical').hidden = el('photos').hidden = el('mount').hidden = true;
   el('jpeg').hidden = false;
-  el('camera-help').textContent = '选择 Three.js 视角测试光照，Gazebo 原生图像保持原样。';
+  el('camera-help').textContent = '此处仅切换观察视角。任务相机在「环境光照」中设置。';
   cameraEpoch++;
   clearTimeout(cameraTimer);
   el('image').hidden = true;
@@ -249,7 +313,9 @@ function clearPreview() {
 
 async function camera() {
   clearPreview();
+  downButton();
   const token = cameraEpoch, choice = el('camera').value;
+  el('preview').classList.toggle('down-pointer', session.world!=='nuedc_2024' && /(?:iris.*base_link|quad_agent.*frame)(?:\/|::)down(?:\/image)?$/.test(choice));
   const web = choice.startsWith('web:');
   const topic = web ? '' : choice;
   if (!session.id || session.error) return;
@@ -341,10 +407,17 @@ async function apply(status) {
   if (!status.id || !visible) return;
   if (!stream) {
     stream = new EventSource(api + status.id + '/poses');
+    stream.addEventListener('aircraft', event=>{
+      if (stream!==event.target || !visible) return;
+      const pose=JSON.parse(event.data);
+      scene.lighting.setTime(pose.sim);
+      el('view').dispatchEvent(new CustomEvent('aircraft',{detail:{id:status.id,pose}}));
+    });
     stream.onmessage = event => { latest = JSON.parse(event.data); scene.update(latest); };
   }
   el('world-title').textContent = status.label;
   const stats = status.stats;
+  if (!status.flight || !previous) scene.lighting.setTime(status.flight?.pose?.sim ?? stats.time);
   el('clock').textContent = (stats.paused ? '暂停' : '运行') + ' · ' + (stats.time ?? 0).toFixed(1) + ' s';
   if (!stats.paused && previous && stats.real > previous.real && stats.time >= previous.time) {
     const ratio = (stats.time - previous.time) / (stats.real - previous.real);
@@ -369,7 +442,8 @@ async function action(type, params = {}) {
   if (busy) return;
   busy = true;
   buttons();
-  message('正在处理…');
+  el('view').setAttribute('aria-busy','true');
+  message(type === 'load' ? '正在加载场景与仿真资源…' : '正在处理…');
   try {
     const status = await request('control', {action:type, ...params});
     if (type === 'spawn') pendingSelection = params.name;
@@ -380,7 +454,9 @@ async function action(type, params = {}) {
     message(error.message, true);
   } finally {
     busy = false;
+    el('view').setAttribute('aria-busy','false');
     buttons();
+    el('world').dispatchEvent(new Event('sessionchange'));
   }
 }
 
@@ -395,6 +471,11 @@ function edit(type) {
 function bind() {
   scene = new GazeboScene(el('canvas'), pick);
   presets = setupPresets(scene);
+  el('view').addEventListener('lightchange',updateOptics);
+  el('native').onclick=()=>action('optics',{source:'native'});
+  el('enhance').onclick=()=>action('optics',{source:'enhanced',light:presets.snapshot().current});
+  el('optics-preview').onload=()=>{el('optics-preview').hidden=false;};
+  el('optics-preview').onerror=()=>{el('optics-preview').hidden=true;};
   for (const id of ['photo','batch']) el(id).onclick = async () => {
     el('photo').disabled = el('batch').disabled = true;
     try {
@@ -408,7 +489,8 @@ function bind() {
     el(kind + '-search').oninput = () => filter(kind);
     el(kind).onchange = () => showPath(kind);
   }
-  el('load').onclick = () => action('load', {world:el('world').value});
+  payload = setupPayload(buttons);
+  el('load').onclick = () => action('load', {world:el('world').value, ...payload.options()});
   el('attach').onclick = () => action('attach', {world:el('external').value});
   for (const key of ['stop','refresh']) el(key).onclick = () => action(key);
   for (const button of document.querySelectorAll('#gz-view [data-gz]')) {
@@ -417,10 +499,21 @@ function bind() {
   for (const key of ['grid','visuals','collision']) el(key).onchange = () => scene.layers(layers());
   el('selection').onchange = () => select(el('selection').value);
   el('scale').onchange = () => { scene.scale = Number(el('scale').value); scene.resize(); };
+  el('net').onclick = () => {
+    netMode = (netMode+1) % netLabels.length;
+    el('net').textContent = '防护网 · ' + netLabels[netMode];
+    scene.layers(layers());
+  };
   el('fit').onclick = () => { el('follow').checked = false; scene.fit(); };
   el('inside').onclick = () => { el('follow').checked = false; scene.inside(); };
   el('top').onclick = () => { el('follow').checked = false; scene.fit(false, true); };
   el('focus').onclick = () => scene.fit(true);
+  el('down').onclick = () => {
+    const topic=downTopic();
+    if (!topic) return;
+    el('camera').value = el('camera').value===topic?'':topic;
+    camera();
+  };
   el('follow').onchange = () => { if (el('follow').checked) scene.fit(true); };
   el('pick').onclick = () => setPicking(!picking);
   for (const key of ['spawn','move','delete']) el(key).onclick = () => edit(key);
@@ -483,4 +576,20 @@ export function setVisible(show) {
     raf = requestAnimationFrame(draw);
   }
   raf = requestAnimationFrame(draw);
+}
+
+
+// Copy before WebGL discards the drawing buffer, including stationary warehouse scenes.
+export function snapshot(canvas) {
+  if (!visible || !scene?.root || !session.id || session.error) throw Error('请先加载 Gazebo 世界');
+  scene.viewDirty = true;
+  scene.draw(false);
+  const src = el('canvas');
+  const scale = Math.min(1,1280/src.width,960/src.height);
+  canvas.width = Math.round(src.width*scale);
+  canvas.height = Math.round(src.height*scale);
+  canvas.getContext('2d').drawImage(src,0,0,canvas.width,canvas.height);
+  return {world:session.world, stats:session.stats, hud:el('hud').textContent,
+          light:presets.snapshot().current, lightTime:scene.lighting.seconds,
+          position:scene.selected?.position.toArray(), selected:scene.selected?.name};
 }
